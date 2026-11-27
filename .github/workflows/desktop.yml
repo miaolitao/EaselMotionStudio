@@ -11,6 +11,7 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false  # 一个平台失败不要连坐取消另一个平台的构建
       matrix:
         include:
           - os: macos-latest
@@ -52,6 +53,9 @@ jobs:
           echo "EASEL_FFMPEG_BUNDLE_DIR=$PWD/ffmpeg-bundle" >> $GITHUB_ENV
 
       - name: Build (PyInstaller)
+        env:
+          # Windows 管道默认 cp1252，spec 里的中文打印会 UnicodeEncodeError；强制 UTF-8
+          PYTHONUTF8: "1"
         run: pyinstaller desktop.spec --noconfirm --distpath dist --workpath build
 
       - name: Package (macOS dmg)

@@ -11,9 +11,21 @@
 import os
 import platform
 import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH)  # noqa: F821 - PyInstaller 注入
+
+
+def _log(message: str) -> None:
+    """Windows CI 管道默认 cp1252，中文 print 会 UnicodeEncodeError 直接炸构建。
+
+    统一走这里的兜底输出：编码不支持时降级替换，不让打印日志杀掉打包。
+    """
+    try:
+        print(message)
+    except UnicodeEncodeError:
+        print(message.encode("ascii", "replace").decode("ascii"))
 
 
 def ffmpeg_binaries() -> list[tuple[str, str]]:
@@ -34,7 +46,7 @@ def ffmpeg_binaries() -> list[tuple[str, str]]:
         if found:
             base = str(Path(found).parent)
     if not base:
-        print("[spec] 未找到可捆绑的 ffmpeg：安装包不含 ffmpeg，首次渲染前需安装/配置")
+        _log("[spec] 未找到可捆绑的 ffmpeg：安装包不含 ffmpeg，首次渲染前需安装/配置")
         return []
     binaries = []
     for name in ("ffmpeg", "ffprobe"):
@@ -43,7 +55,7 @@ def ffmpeg_binaries() -> list[tuple[str, str]]:
             if candidate.is_file():
                 binaries.append((str(candidate), "."))
                 break
-    print(f"[spec] 捆绑 ffmpeg：{base} → {[(os.path.basename(s), d) for s, d in binaries]}")
+    _log(f"[spec] 捆绑 ffmpeg：{base} → {[(os.path.basename(s), d) for s, d in binaries]}")
     return binaries
 
 
