@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -66,6 +67,41 @@ def _save() -> None:
     os.replace(tmp, TASKS_FILE)
 
 
+# 发布成功后把作品链接回链到任务卡片：脚本日志里通常只有作品 ID，
+# 没有现成 URL，所以先挑日志里的详情页地址，挑不到就用平台模板拼一条。
+_WORK_ID_RE = re.compile(r"(?:作品|读回核验[：:]?)\s*([0-9A-Za-z_-]{8,})")
+_WORK_URL_TEMPLATES = {
+    "douyin": "https://www.douyin.com/video/{id}",
+    "kuaishou": "https://www.kuaishou.com/short-video/{id}",
+    "xiaohongshu": "https://www.xiaohongshu.com/explore/{id}",
+    "bilibili": "https://www.bilibili.com/video/{id}",
+}
+_WORK_URL_HOSTS = {
+    "douyin": ("douyin.com/video/",),
+    "kuaishou": ("kuaishou.com/short-video/",),
+    "xiaohongshu": ("xiaohongshu.com/explore/", "xiaohongshu.com/discovery/item/"),
+    "bilibili": ("bilibili.com/video/",),
+}
+_NON_WORK_URL_HINTS = ("creator", "manage", "login", "passport", "studio", "upload")
+
+
+def work_url_from_log(text: str, platform: str) -> str:
+    """从发布日志提取作品详情页 URL；提取不到返回空串。"""
+    text = str(text or "")
+    for raw in re.findall(r"https?://[^\s<>\"']+", text):
+        url = raw.rstrip("）。，；,;")
+        lowered = url.lower()
+        if any(hint in lowered for hint in _NON_WORK_URL_HINTS):
+            continue
+        if any(host in lowered for host in _WORK_URL_HOSTS.get(platform, ())):
+            return url
+    match = _WORK_ID_RE.search(text)
+    template = _WORK_URL_TEMPLATES.get(platform)
+    if match and template:
+        return template.format(id=match.group(1).rstrip("，,。;；）)"))
+    return ""
+
+
 def task_view(task: dict) -> dict:
     result = {key: value for key, value in task.items() if key != "cmd"}
     log_path = Path(task.get("log_path") or "")
@@ -75,6 +111,9 @@ def task_view(task: dict) -> dict:
             tail = result["log"].strip().splitlines()
             if tail:
                 result["message"] = tail[-1][:300]
+        # 老任务（本次改动之前成功的）没有 work_url 字段，查看时即时补一次。
+        if result.get("state") == "success" and not result.get("work_url"):
+            result["work_url"] = work_url_from_log(result["log"], task.get("platform", ""))
     return result
 
 
@@ -322,6 +361,7 @@ def _runner(task_id: str, cmd: list[str], status_file: Path | None, code_file: P
             return  # cancel() 已经收尾，不要覆盖成 failed
         tail = accounts.tail_text(log_path, 4000).strip().splitlines()
         already_failed = task.get("state") == "failed" and "超时" in str(task.get("message") or "")
+        work_url = work_url_from_log(accounts.tail_text(log_path, 8000), task.get("platform", "")) if code == 0 else ""
         task.update(state="success" if code == 0 else "failed",
                     # 超时已经写过「发布超时」，别再用「退出码 -15」盖掉真实原因
                     message=("发布成功" if code == 0
@@ -329,7 +369,8 @@ def _runner(task_id: str, cmd: list[str], status_file: Path | None, code_file: P
                              else f"发布失败（退出码 {code}）"),
                     detail="\n".join(tail[-12:]),
                     finished_at=_now(),
-                    exit_code=code)
+                    exit_code=code,
+                    work_url=work_url)
         _save()
 
 

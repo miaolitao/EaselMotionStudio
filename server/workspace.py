@@ -63,6 +63,8 @@ DEFAULT_PROJECT_SETTINGS = {
     "image_provider": "",
     "text_provider": "",
     "auto_chain": False,
+    # 可选 ASR 文字级 QC：默认关，开启需本机安装 faster-whisper。
+    "asr_qc": False,
 }
 
 
@@ -201,6 +203,7 @@ def normalize_project_settings(value: dict | None) -> dict:
     settings["image_provider"] = str(settings.get("image_provider") or "").strip()[:40]
     settings["text_provider"] = str(settings.get("text_provider") or "").strip()[:40]
     settings["auto_chain"] = bool(settings.get("auto_chain"))
+    settings["asr_qc"] = bool(settings.get("asr_qc"))
     return settings
 
 

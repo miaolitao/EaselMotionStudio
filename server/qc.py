@@ -12,8 +12,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:
-    from . import gate, workspace
+    from . import asr_qc, gate, workspace
 except ImportError:  # running from server/ directly
+    import asr_qc  # type: ignore
     import gate  # type: ignore
     import workspace  # type: ignore
 
@@ -125,6 +126,10 @@ def run_qc(project: dict, template: dict) -> dict:
     # 判据与 tts 阶段同一套（gate 模块），防止中途被替换或补跑绕过。
     segments = workspace.read_json(root / "segments.json", []) or []
     checks.extend(gate.checks(project, segments, template=template))
+    # B8 可选项：项目开了 asr_qc 才做文字级转写比对（默认关，不影响主流程）。
+    asr_check = asr_qc.check_project(project, segments)
+    if asr_check:
+        checks.append(asr_check)
     report = {
         "status": "pass" if all(item["ok"] for item in checks) else "fail",
         "checked_at": datetime.now(timezone.utc).isoformat(),

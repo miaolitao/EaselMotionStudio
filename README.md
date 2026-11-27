@@ -385,7 +385,9 @@ scripts/build_desktop.sh        # macOS：产出 dist/EaselMotionStudio.app + .d
   与仓库/开发数据完全隔离，升级不丢。
 - 不进安装包（保持首用安装）：playwright/Chromium（扫码登录用 `scripts/setup_publish.sh`）、
   faster-whisper 及模型。
-- CI：`workflow_dispatch` 或推 `v*` tag 时自动出 macOS dmg + Windows zip 工件。
+- CI：`workflow_dispatch` 或推 `v*` tag 时自动出 macOS dmg + Windows zip 工件；
+  推 tag（如 `git tag v0.1.0 && git push origin v0.1.0`）还会自动创建
+  GitHub Release，并把 dmg/zip 安装包挂到 Release 页供下载。
 
 ## 跨平台约定
 
@@ -394,6 +396,10 @@ scripts/build_desktop.sh        # macOS：产出 dist/EaselMotionStudio.app + .d
 - ffmpeg/ffprobe 路径可在设置中配置，服务通过环境变量传给渲染模块。
 - 中文字体优先使用 `assets/fonts/` 内置字体，再按 macOS、Windows、Linux 常见路径与 fontconfig 探测。
 - 数据默认存放在项目目录的 `data/`；迁移项目时复制整个目录即可。
+
+## 许可
+
+MIT（见仓库根目录 `LICENSE`）。第三方模型、字体与平台脚本按各自的许可使用，不随本项目授权。
 
 ## 测试
 

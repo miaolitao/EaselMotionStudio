@@ -135,5 +135,34 @@ class PublishJobsSafetyTests(unittest.TestCase):
         self.assertFalse(publish_jobs.active_platform("kuaishou"))
 
 
+class PublishWorkUrlTests(unittest.TestCase):
+    def test_direct_detail_url_wins(self):
+        log = "✅ 发布成功（已跳转：https://www.douyin.com/video/7712909214112402707）"
+        self.assertEqual(publish_jobs.work_url_from_log(log, "douyin"),
+                         "https://www.douyin.com/video/7712909214112402707")
+
+    def test_creator_page_is_not_a_work_link(self):
+        log = "✅ 发布成功（已跳转：https://creator.douyin.com/creator-micro/content/manage?enter_from=pub）"
+        self.assertEqual(publish_jobs.work_url_from_log(log, "douyin"), "")
+
+    def test_work_id_falls_back_to_platform_template(self):
+        log = "✅ 抖音发布成功（读回核验：7712909214112402707；账号：晚风讲史）"
+        self.assertEqual(publish_jobs.work_url_from_log(log, "douyin"),
+                         "https://www.douyin.com/video/7712909214112402707")
+        kuaishou = "✅ 快手发布成功（读回核验：作品 3xczz353p9jwh9a，published）"
+        self.assertEqual(publish_jobs.work_url_from_log(kuaishou, "kuaishou"),
+                         "https://www.kuaishou.com/short-video/3xczz353p9jwh9a")
+
+    def test_task_view_backfills_legacy_success_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "publish.log"
+            log.write_text("✅ 快手发布成功（读回核验：作品 3xczz353p9jwh9a，published）", encoding="utf-8")
+            view = publish_jobs.task_view({
+                "id": "old", "state": "success", "platform": "kuaishou",
+                "log_path": str(log),
+            })
+        self.assertEqual(view["work_url"], "https://www.kuaishou.com/short-video/3xczz353p9jwh9a")
+
+
 if __name__ == "__main__":
     unittest.main()

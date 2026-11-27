@@ -2,6 +2,7 @@
 """磁盘恢复：DB 行丢失时从 project.json/script.txt/产物重建项目；孤儿任务清理；DB 备份。"""
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -210,3 +211,53 @@ class AutoChainTests(unittest.TestCase):
         from server import workspace as ws
         self.assertFalse(ws.normalize_project_settings({})["auto_chain"])
         self.assertTrue(ws.normalize_project_settings({"auto_chain": 1})["auto_chain"])
+
+
+class DailyBackupTests(unittest.TestCase):
+    def test_backup_runs_immediately_and_repeats(self):
+        from server import main
+
+        calls = []
+        stop = threading.Event()
+
+        def fake_backup():
+            calls.append(1)
+            if len(calls) >= 2:
+                stop.set()
+            return Path("studio.db")
+
+        with patch.object(main, "backup_db", side_effect=fake_backup):
+            thread = main.start_daily_backup(interval=0.01, stop=stop)
+            thread.join(timeout=2)
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertFalse(thread.is_alive())
+
+    def test_backup_failure_does_not_stop_loop(self):
+        from server import main
+
+        calls = []
+        stop = threading.Event()
+
+        def fake_backup():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("disk busy")
+            stop.set()
+            return None
+
+        with patch.object(main, "backup_db", side_effect=fake_backup):
+            thread = main.start_daily_backup(interval=0.01, stop=stop)
+            thread.join(timeout=2)
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(thread.is_alive())
+
+    def test_create_server_is_shared_with_desktop_entry(self):
+        from server import main
+
+        with patch.object(main, "bootstrap") as boot, \
+             patch.object(main, "ThreadingHTTPServer") as server_cls:
+            result = main.create_server(port=0)
+        boot.assert_called_once_with()
+        server_cls.assert_called_once()
+        self.assertEqual(server_cls.call_args.args[0], ("127.0.0.1", 0))
+        self.assertIs(result, server_cls.return_value)

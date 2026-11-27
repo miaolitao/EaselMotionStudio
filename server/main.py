@@ -1082,6 +1082,11 @@ class Handler(SimpleHTTPRequestHandler):
             body = self.read_json()
             settings = workspace.save_project_settings(project_id, {"auto_chain": bool(body.get("enabled"))})
             return self.json_response({"settings": settings, "project": public_project(get_project(project_id))})
+        if action == "asr-qc":
+            # B8 可选项：只切「ASR 文字级 QC」开关；缺 faster-whisper 时由 QC 阶段明确报错
+            body = self.read_json()
+            settings = workspace.save_project_settings(project_id, {"asr_qc": bool(body.get("enabled"))})
+            return self.json_response({"settings": settings, "project": public_project(get_project(project_id))})
         if action == "storage" and len(parts) > 4 and parts[4] == "cleanup":
             # POST /api/projects/{id}/storage/cleanup —— 删除指定分组产物（逐文件进回收站）
             body = self.read_json()
@@ -1482,7 +1487,36 @@ def recover_interrupted_jobs() -> int:
     return recovered
 
 
-if __name__ == "__main__":
+DAILY_BACKUP_SECONDS = 24 * 60 * 60
+
+
+def start_daily_backup(interval: float = DAILY_BACKUP_SECONDS,
+                       stop: threading.Event | None = None) -> threading.Thread:
+    """后台每日备份 SQLite；失败只记录，绝不影响服务运行。
+
+    先立刻备份一次（等价于原来启动时的那一次），然后每 24 小时一轮。
+    `stop` 可注入，便于测试里用短间隔验证而不真的等一天。
+    """
+    stop = stop or threading.Event()
+
+    def loop() -> None:
+        while not stop.is_set():
+            try:
+                backup = backup_db()
+                if backup:
+                    print(f"数据库已备份：{backup}")
+            except Exception as error:  # noqa: BLE001 - 备份失败不能拖垮服务
+                print(f"每日备份跳过：{error}")
+            if stop.wait(interval):
+                break
+
+    thread = threading.Thread(target=loop, name="easel-daily-backup", daemon=True)
+    thread.start()
+    return thread
+
+
+def bootstrap() -> None:
+    """浏览器与桌面安装包共用的启动准备（只做一次，不能重复绑定端口）。"""
     provider_config()
     preflight.report()
     orphans = purge_orphan_jobs()
@@ -1491,9 +1525,7 @@ if __name__ == "__main__":
     restored = workspace.restore_projects_from_disk()
     if restored:
         print(f"已从磁盘产物恢复 {len(restored)} 个项目：{', '.join(restored)}")
-    backup = backup_db()
-    if backup:
-        print(f"数据库已备份：{backup}")
+    start_daily_backup()
     recovered = recover_interrupted_jobs()
     if recovered:
         print(f"已恢复 {recovered} 个被重启中断的任务（标记为失败可重试）")
@@ -1511,8 +1543,17 @@ if __name__ == "__main__":
             print(f"已清理回收区 {swept} 个文件")
     except Exception as error:  # noqa: BLE001 - 清理不影响启动
         print(f"回收区清理跳过：{error}")
-    server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
+
+
+def create_server(port: int = 8765) -> ThreadingHTTPServer:
+    """构建本地服务；桌面壳（server/desktop.py）和命令行入口都走这里。"""
+    bootstrap()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print("Easel Motion Studio")
-    print("UI:      http://127.0.0.1:8765")
-    print("Health:  http://127.0.0.1:8765/api/health")
-    server.serve_forever()
+    print(f"UI:      http://127.0.0.1:{port}")
+    print(f"Health:  http://127.0.0.1:{port}/api/health")
+    return server
+
+
+if __name__ == "__main__":
+    create_server().serve_forever()

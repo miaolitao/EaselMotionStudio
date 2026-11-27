@@ -2852,6 +2852,33 @@ function deliveryBar(current) {
     </div>`;
 }
 
+async function toggleAsrQc(enabled) {
+  const project = state.selectedProject;
+  if (!project) return;
+  try {
+    const data = await api(`/api/projects/${project.id}/asr-qc`, {
+      method: "POST", body: JSON.stringify({ enabled })
+    });
+    if (data.project) Object.assign(project, data.project);
+    showToast(enabled ? "已开启 ASR 文字级 QC：下次 QC 会转写旁白与文稿比对" : "已关闭 ASR 文字级 QC");
+    render();
+  } catch (error) {
+    apiError(error, "切换失败");
+    render();
+  }
+}
+
+// B8 可选项开关：默认关；开启需要本机装 faster-whisper，缺依赖时 QC 会明确报错而不是静默跳过。
+function asrQcToggle(project) {
+  const on = Boolean(project.settings?.asr_qc);
+  return `<div class="auto-chain-row">
+    <label class="auto-chain-toggle">
+      <input type="checkbox" ${on ? "checked" : ""} onchange="toggleAsrQc(this.checked)">
+      <span><strong>ASR 文字级质检</strong>：QC 时用语音识别转写旁白、与文稿逐段比对（可选，需本机安装 faster-whisper）</span>
+    </label>
+  </div>`;
+}
+
 /* ---------- qc ---------- */
 function renderQC() {
   if (!state.selectedProject) return emptyProject("请先创建项目，再运行质量检查。");
@@ -2860,6 +2887,7 @@ function renderQC() {
   const video = project.output?.video_url;
   if (!report) {
     return `${deliveryBar("qc")}
+      ${asrQcToggle(project)}
       <div class="empty">
         <strong>还没有 QC 报告</strong>
         <span>需要先生成成片。QC 会检查视频流、音频流、时长、分辨率和静音问题。</span>
@@ -2875,6 +2903,7 @@ function renderQC() {
     ? `<span class="badge done">已发布</span>`
     : `<button class="primary" onclick="setRoute('publish')">去发布中心</button>`;
   return `${deliveryBar("qc")}
+    ${asrQcToggle(project)}
     <div class="qc-layout">
       <div class="panel">
         <div class="panel-head">
@@ -3017,6 +3046,9 @@ function renderPublishTasks() {
           ${cancellable ? `<button class="ghost btn-sm" onclick="cancelPublishTask('${task.id}')">取消</button>` : ""}
         </div>
         <p class="publish-task-msg">${escapeHtml(task.message || "")}</p>
+        ${task.state === "success" && task.work_url ? `<div class="publish-task-link">
+          <a href="${escapeHtml(task.work_url)}" target="_blank" rel="noopener noreferrer">打开作品 ↗</a>
+        </div>` : ""}
         ${task.state === "sms_required" ? `<div class="publish-task-sms">
           <input id="publishSms-${task.id}" inputmode="numeric" maxlength="8" placeholder="短信验证码">
           <button class="primary" onclick="submitPublishSms('${task.id}')">提交验证码</button>

@@ -17,3 +17,4 @@ outputs/
 .env
 .env.local
 .workbuddy/
+.build-venv/
