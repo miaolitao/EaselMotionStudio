@@ -1,5 +1,7 @@
 # Easel Motion Studio
 
+<p align="center"><img src="docs/screenshots/logo.png" width="140" alt="Easel Motion Studio"></p>
+
 跨平台、本地优先的多类型视频制作工作台。它不是只服务睡前故事的脚本生成器，而是一个由模板、工作流和 Provider 驱动的视频生产台：从文案起草、配音、分镜生图，到 ffmpeg 逐帧渲染、质检、一键发布到各内容平台，全流程在本机完成。
 
 | 工作台 | 发布中心 |

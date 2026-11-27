@@ -86,7 +86,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,  # 桌面壳不要控制台窗口
-    icon=None,  # TODO: 设计 app 图标后补 .icns/.ico
+    icon=str(ROOT / "assets" / "logo" / "icon.ico"),  # Windows
 )
 coll = COLLECT(
     exe,
@@ -101,6 +101,7 @@ if platform.system() == "Darwin":
     bundle = BUNDLE(
         coll,
         name="EaselMotionStudio.app",
+        icon=str(ROOT / "assets" / "logo" / "icon.icns"),  # macOS Dock/访达图标
         info_plist={
             "CFBundleName": "Easel Motion Studio",
             "CFBundleDisplayName": "Easel Motion Studio",
