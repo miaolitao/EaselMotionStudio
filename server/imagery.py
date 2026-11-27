@@ -434,7 +434,8 @@ def _comfyui_images(
         })
         generated_dir = root / "images" / "generated"
         generated_dir.mkdir(parents=True, exist_ok=True)
-        raw = generated_dir / f"{segment['id']}.source"
+        # 唯一临时名：放弃等待的僵尸线程和串行重试不会互踩同一个 .source 文件
+        raw = generated_dir / f"{segment['id']}.{uuid.uuid4().hex[:8]}.source"
         with urllib.request.urlopen(f"{endpoint}/view?{query}", timeout=180) as response:
             raw.write_bytes(response.read())
         _normalize_image(raw, generated_dir / f"{segment['id']}.png")
@@ -459,6 +460,7 @@ def _openai_images(
     total = len(segments)
     generated_dir = root / "images" / "generated"
     generated_dir.mkdir(parents=True, exist_ok=True)
+    workers = max(1, min(4, int(config.get("workers") or config.get("concurrency") or 2)))
 
     def one(segment: dict) -> None:
         payload = json.dumps({
@@ -467,22 +469,40 @@ def _openai_images(
             "size": size,
             "n": 1,
         }).encode("utf-8")
-        request = urllib.request.Request(
-            endpoint,
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=180) as response:
-            result = json.loads(response.read())
+        attempt_seed = uuid.uuid4().hex[:8]
+        started_at = time.monotonic()
+        for attempt in range(4):
+            if time.monotonic() - started_at > _SEGMENT_SOFT_BUDGET_S:
+                raise ImageError(f"{segment['id']} 生图耗时超过 {_SEGMENT_SOFT_BUDGET_S:.0f}s 预算（持续限流/挂起）")
+            request = urllib.request.Request(
+                endpoint,
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=180) as response:
+                    result = json.loads(response.read())
+                break
+            except urllib.error.HTTPError as error:
+                if error.code != 429 or attempt == 3:
+                    raise
+                retry_after = error.headers.get("Retry-After") if error.headers else None
+                try:
+                    wait = min(60.0, float(retry_after))
+                except (TypeError, ValueError):
+                    wait = min(45.0, 5.0 * (2 ** attempt))
+                _emit(log, f"OpenAI 生图限流（429），{wait:.0f}s 后重试 {segment['id']}（第 {attempt + 1}/3 次）")
+                time.sleep(wait)
         entries = result.get("data") or []
         if not entries:
             raise ImageError("OpenAI 图片接口没有返回图片")
         entry = entries[0]
-        raw = generated_dir / f"{segment['id']}.source"
+        # 唯一临时名：放弃等待的僵尸线程和串行重试不会互踩同一个 .source 文件
+        raw = generated_dir / f"{segment['id']}.{attempt_seed}.source"
         if entry.get("b64_json"):
             raw.write_bytes(base64.b64decode(entry["b64_json"]))
         elif entry.get("url"):
@@ -493,15 +513,33 @@ def _openai_images(
         _normalize_image(raw, generated_dir / f"{segment['id']}.png")
         raw.unlink(missing_ok=True)
 
-    for index, segment in enumerate(segments, start=1):
-        # 串行但每段都有硬截止：网络挂起时放弃该段并抛错，由上层回退程序化卡，
-        # 不让一张图把整批（以及流水线线程）卡死。
-        _call_with_deadline(
-            lambda seg=segment: one(seg),
-            _SEGMENT_HARD_DEADLINE_S,
-            what=f"OpenAI {segment['id']}",
-        )
-        _emit(log, f"OpenAI 分镜 {index}/{total} 完成", 20 + int(index / total * 60))
+    failed: list[str] = _run_image_pool(
+        one,
+        segments,
+        log,
+        label="OpenAI",
+        workers=workers,
+        progress_base=20,
+        progress_span=60,
+    )
+    # 失败段串行慢速重试（与 agnes 同一套兜底）：降并发避开限流窗口，硬截止防挂起。
+    for segment_id in list(failed):
+        segment = next(item for item in segments if item["id"] == segment_id)
+        for retry in range(3):
+            try:
+                time.sleep(8.0)
+                _call_with_deadline(
+                    lambda seg=segment: one(seg),
+                    _SEGMENT_HARD_DEADLINE_S,
+                    what=f"OpenAI {segment_id} 串行重试",
+                )
+                failed.remove(segment_id)
+                _emit(log, f"OpenAI 分镜 {segment_id} 重试成功")
+                break
+            except Exception as error:  # noqa: BLE001
+                _emit(log, f"OpenAI 分镜 {segment_id} 重试 {retry + 1}/3 仍失败（{error}）")
+    if failed:
+        raise ImageError(f"{len(failed)} 段生图失败（{', '.join(failed)}），已回退程序化卡；稍后可单张重生成")
     _sweep_stale_sources(generated_dir)
 
 
@@ -617,11 +655,16 @@ def _run_image_pool(
 
 
 def _sweep_stale_sources(generated_dir: Path) -> None:
-    """清理中间文件：png 已转出的 .source 残留直接删掉。"""
+    """清理中间文件：png 已转出的 .source 残留直接删掉。
+
+    临时名可能是 ``s01.source`` 也可能是带尝试种子的 ``s01.<seed>.source``；
+    分段 id 不含点号，取第一段 stem 即可定位最终 png。
+    """
     if not generated_dir.is_dir():
         return
     for raw in generated_dir.glob("*.source"):
-        if raw.with_suffix(".png").is_file() and raw.with_suffix(".png").stat().st_size > 0:
+        target = generated_dir / f"{raw.name.split('.')[0]}.png"
+        if target.is_file() and target.stat().st_size > 0:
             raw.unlink(missing_ok=True)
 
 

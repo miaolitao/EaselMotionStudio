@@ -2952,7 +2952,8 @@ function renderPublishPlatforms() {
         <label class="pp-main">
           <input type="checkbox" ${picked ? "checked" : ""} ${logged ? "" : "disabled"}
             onchange="togglePublishPlatform('${item.platform}', this.checked)">
-          ${logged ? `<span class="pp-avatar">${renderAccountAvatar(item.platform, item.name)}</span>` : ""}
+          ${logged && accountIdentity(item.platform)?.name
+            ? `<span class="pp-avatar">${renderAccountAvatar(item.platform, item.name)}</span>` : ""}
           <span class="pp-text">
             <strong class="pp-name">${escapeHtml(item.name)}</strong>
             <small>${escapeHtml(verifying ? "校验中…" : nick)}</small>
@@ -2968,7 +2969,8 @@ function renderPublishPlatforms() {
       </div>`;
     }).join("")}
   </div>
-  <p class="hint">只列能发成片的平台；没登录的先去「账号登录」扫码。公众号发图文稿，成片请走视频号。</p>`;
+  <p class="hint">只列能发成片的平台；没登录的先去「账号登录」扫码。公众号发图文稿，成片请走视频号。
+    抖音标题上限 30 字、小红书 20 字，超了会按标点自动裁剪（发布包里仍是完整文案）。</p>`;
 }
 
 function capturePublishDraft() {
@@ -3018,6 +3020,9 @@ function renderPublishTasks() {
         ${task.state === "sms_required" ? `<div class="publish-task-sms">
           <input id="publishSms-${task.id}" inputmode="numeric" maxlength="8" placeholder="短信验证码">
           <button class="primary" onclick="submitPublishSms('${task.id}')">提交验证码</button>
+        </div>` : ""}
+        ${task.state === "failed" && task.relogin ? `<div class="publish-task-sms">
+          <button class="primary" onclick="setRoute('accounts')">去「账号登录」重新扫码</button>
         </div>` : ""}
         ${task.log ? `<details class="publish-task-log"><summary>查看日志</summary><pre>${escapeHtml(task.log)}</pre></details>` : ""}
       </div>`;
@@ -3724,7 +3729,19 @@ const PANEL_SPECS = [
     title: "本地运行时",
     fields: [
       { key: "ffmpeg_path", label: "FFmpeg", placeholder: "ffmpeg", hint: "只写命令名就走 PATH" },
-      { key: "ffprobe_path", label: "FFprobe", placeholder: "自动从 FFmpeg 目录查找" }
+      { key: "ffprobe_path", label: "FFprobe", placeholder: "自动从 FFmpeg 目录查找" },
+      {
+        key: "video_encoder",
+        label: "视频编码器",
+        kind: "select",
+        empty: "",
+        placeholder: "libx264",
+        options: () => [
+          { value: "libx264", label: "libx264（默认，画质稳定）" },
+          { value: "h264_videotoolbox", label: "h264_videotoolbox（Mac 硬件编码，快 3-5 倍）" },
+          { value: "auto", label: "auto（Mac 上自动用硬件编码）" }
+        ]
+      }
     ],
     readonly: [
       { label: "数据目录", value: () => state.system?.projects_dir || "data/projects" },
@@ -4095,7 +4112,10 @@ function fieldControl(capability, name, field, provider) {
     }</datalist>`;
   }
   if (field.kind === "password") {
-    return `<input ${attrs} type="password" value="${escapeHtml(current)}" placeholder="${placeholder}" autocomplete="off">`;
+    // 后端不回传真实密钥（用哨兵占位）：哨兵渲染成空输入 + "已保存"提示，留空保存 = 保持不变。
+    const saved = current === "__EASEL_SAVED__";
+    return `<input ${attrs} type="password" value="${saved ? "" : escapeHtml(current)}"
+      placeholder="${saved ? "已保存 · 留空保持不变" : placeholder}" autocomplete="off">`;
   }
   if (field.kind === "number") {
     const min = field.min === undefined ? "" : `min="${field.min}"`;

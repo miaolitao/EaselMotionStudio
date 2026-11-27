@@ -10,10 +10,11 @@ from pathlib import Path
 
 try:
     from . import segments as segment_utils
-    from . import sleep_story, workspace
+    from . import sleep_story, visuals, workspace
 except ImportError:  # running from server/ directly
     import segments as segment_utils  # type: ignore
     import sleep_story  # type: ignore
+    import visuals  # type: ignore
     import workspace  # type: ignore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +31,11 @@ def _strip_speaker_prefix(text: str, speaker: str) -> str:
         if body.startswith(marker):
             return body[len(marker):].lstrip()
     return body
+
+
+def _concat_escape(path: str) -> str:
+    """ffmpeg concat 清单的单引号转义（与 audio._concat_escape 同一约定）。"""
+    return str(path).replace("'", "'\\''")
 
 
 def _ffmpeg() -> str:
@@ -382,7 +388,7 @@ def _make_clip(
         "-t", f"{duration:.3f}",
         "-vf", vf,
         "-r", str(fps),
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+        *visuals.video_codec_args(width, height, fps, crf=22),
         "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "1",
         "-movflags", "+faststart",
@@ -449,8 +455,9 @@ def render_video(project: dict, template: dict, timeline: dict, log=None) -> str
         clip_paths.append(clip)
 
     concat_file = root / "render" / "concat.txt"
+    # concat 拼接清单里的单引号要转义（仓库路径含 "o'brien" 这类字符时会整片拼不出来）
     concat_file.write_text(
-        "".join(f"file '{path.as_posix()}'\n" for path in clip_paths),
+        "".join(f"file '{_concat_escape(path.as_posix())}'\n" for path in clip_paths),
         encoding="utf-8",
     )
     rough = root / "render" / "rough.mp4"
@@ -465,7 +472,7 @@ def render_video(project: dict, template: dict, timeline: dict, log=None) -> str
         _run([
             _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
             "-f", "concat", "-safe", "0", "-i", str(concat_file),
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            *visuals.video_codec_args(width, height, fps, crf=22),
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(rough),
         ])
     _log(log, "视频初稿完成", 96)
@@ -477,6 +484,10 @@ def mux_video(project: dict, template: dict, log=None) -> str:
     rough = root / "render" / "rough.mp4"
     if not rough.exists():
         raise FileNotFoundError("找不到 render/rough.mp4，请先运行 render 步骤")
+    timeline = workspace.read_json(root / "timeline.json", {}) or {}
+    width = int(timeline.get("width") or 960)
+    height = int(timeline.get("height") or 720)
+    fps = int(timeline.get("fps") or 24)
     output = root / "output" / "final.mp4"
     temp = root / "output" / "final.tmp.mp4"
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -510,8 +521,8 @@ def mux_video(project: dict, template: dict, log=None) -> str:
             except RuntimeError:
                 _run([
                     _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
-                    "-i", str(rough), "-c:v", "libx264", "-preset", "veryfast",
-                    "-crf", "22", "-c:a", "aac", "-b:a", "160k",
+                    "-i", str(rough), *visuals.video_codec_args(width, height, fps, crf=22),
+                    "-c:a", "aac", "-b:a", "160k",
                     "-movflags", "+faststart", str(temp),
                 ])
         if not temp.is_file() or temp.stat().st_size == 0:

@@ -264,5 +264,43 @@ class ApiFormatTests(unittest.TestCase):
         self.assertTrue(chat.called)
 
 
+
+class AuthMaskTests(unittest.TestCase):
+    def test_mask_config_hides_real_key_keeps_env_ref(self):
+        config = {"providers": {"tts": {
+            "cloud_tts": {"type": "api", "auth": "sk-real-secret"},
+            "local_x": {"type": "api", "auth": "env:OPENAI_API_KEY"},
+            "procedural_cards": {"type": "procedural"},
+        }}}
+        masked = providers.mask_config(config)
+        self.assertEqual(masked["providers"]["tts"]["cloud_tts"]["auth"], providers.AUTH_MASK)
+        self.assertEqual(masked["providers"]["tts"]["local_x"]["auth"], "env:OPENAI_API_KEY")
+        # 原配置不被改写
+        self.assertEqual(config["providers"]["tts"]["cloud_tts"]["auth"], "sk-real-secret")
+
+    def test_restore_saved_auth_restores_masked_and_empty(self):
+        previous = {"providers": {"tts": {"cloud_tts": {"auth": "sk-real-secret"}}}}
+        config = {"providers": {"tts": {
+            "cloud_tts": {"auth": providers.AUTH_MASK},
+            "other": {"auth": ""},
+        }}}
+        restored = providers.restore_saved_auth(config, previous)
+        self.assertEqual(restored["providers"]["tts"]["cloud_tts"]["auth"], "sk-real-secret")
+        self.assertEqual(restored["providers"]["tts"]["other"]["auth"], "")
+
+    def test_apply_overrides_keeps_saved_auth(self):
+        provider = {"type": "api", "auth": "sk-kept", "model": "m1"}
+        merged = providers.apply_overrides(provider, {
+            "auth": providers.AUTH_MASK, "model": "m2",
+        })
+        self.assertEqual(merged["auth"], "sk-kept", "哨兵 = 保持已存密钥")
+        self.assertEqual(merged["model"], "m2")
+        merged = providers.apply_overrides(provider, {"auth": "", "model": "m3"})
+        self.assertEqual(merged["auth"], "sk-kept", "留空 = 保持已存密钥")
+        self.assertEqual(merged["model"], "m3")
+        merged = providers.apply_overrides(provider, {"auth": "sk-new"})
+        self.assertEqual(merged["auth"], "sk-new", "显式输入新值才覆盖")
+
+
 if __name__ == "__main__":
     unittest.main()

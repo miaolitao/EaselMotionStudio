@@ -172,6 +172,7 @@ class GenerateTests(unittest.TestCase):
 
 def _json_response(payload: dict):
     response = MagicMock()
+    response.headers = {"Content-Type": "application/json"}
     response.read.return_value = json.dumps(payload).encode("utf-8")
     response.__enter__ = MagicMock(return_value=response)
     response.__exit__ = MagicMock(return_value=False)
@@ -181,6 +182,7 @@ def _json_response(payload: dict):
 def _sse_response(lines: list[bytes]):
     """流式响应桩：支持 with 语句和逐行迭代（scriptwriter 的 SSE 解析靠它）。"""
     response = MagicMock()
+    response.headers = {"Content-Type": "text/event-stream"}
     response.__iter__.return_value = iter(lines)
     response.__enter__ = MagicMock(return_value=response)
     response.__exit__ = MagicMock(return_value=False)
@@ -328,6 +330,29 @@ class AnthropicFormatTests(unittest.TestCase):
             with self.assertRaises(scriptwriter.ScriptError) as ctx:
                 scriptwriter.generate(PROJECT, TEMPLATE, _config("openai"), "", 30)
         self.assertIn("空内容", str(ctx.exception))
+
+
+
+class SseContentTypeTests(unittest.TestCase):
+    def test_non_sse_response_raises_script_error(self):
+        """网关 HTTP 200 + JSON 错误体：直接报错，而不是解析出空流。"""
+        from server import scriptwriter
+
+        class FakeResponse:
+            def __init__(self):
+                self.headers = {"Content-Type": "application/json"}
+
+            def read(self):
+                return json.dumps({"error": {"message": " insufficient_quota"}}).encode()
+
+            def close(self):
+                pass
+
+        with patch.object(scriptwriter.urllib.request, "urlopen", return_value=FakeResponse()):
+            with self.assertRaises(scriptwriter.ScriptError) as caught:
+                scriptwriter._open_sse_stream("http://gw/chat/completions", {}, {})
+        self.assertIn("SSE", str(caught.exception))
+        self.assertIn("insufficient_quota", str(caught.exception))
 
 
 if __name__ == "__main__":

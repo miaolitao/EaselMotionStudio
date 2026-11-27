@@ -25,7 +25,7 @@ except ImportError:  # running from server/ directly
     import workspace  # type: ignore
 
 TASKS_FILE = accounts.PUBLISH_DIR / "tasks.json"
-PUBLISH_TIMEOUT = 900
+PUBLISH_TIMEOUT = 1200  # 基础 20 分钟；再按视频体积追加（见 start()）
 MAX_KEEP = 60
 ACTIVE_STATES = ("starting", "running", "sms_required")
 
@@ -210,13 +210,13 @@ def _publish_command(platform: str, meta: dict) -> tuple[list[str], Path | None,
     code_file = accounts.PUBLISH_DIR / f"{platform}.code"
 
     if backend == "xhs":
-        return ([python, str(scripts / "xhs_publish.py"), "publish-video", "--no-proxy",
+        return ([python, "-u", str(scripts / "xhs_publish.py"), "publish-video", "--no-proxy",
                  "--profile-base", base, "--video", video, "--title", title,
                  "--content", body, "--tags", tags, "--exec"], None, None)
     if backend == "douyin":
         for path in (status_file, code_file):
             path.unlink(missing_ok=True)
-        return ([python, str(scripts / "douyin_publish.py"), "publish-video", "--no-proxy",
+        return ([python, "-u", str(scripts / "douyin_publish.py"), "publish-video", "--no-proxy",
                  "--profile-base", base, "--video", video, "--cover", cover,
                  "--title", title, "--content", body, "--tags", tags, "--exec",
                  "--status-file", str(status_file), "--sms-code-file", str(code_file)],
@@ -232,7 +232,7 @@ def _publish_command(platform: str, meta: dict) -> tuple[list[str], Path | None,
             cmd += ["--desc", body[:2000]]
         return (cmd, None, None)
     # 快手 / 视频号 / 知乎
-    return ([python, str(scripts / "web_publisher.py"), "publish", "--platform", cfg["wp"],
+    return ([python, "-u", str(scripts / "web_publisher.py"), "publish", "--platform", cfg["wp"],
              "--profile-base", base, "--title", title, "--desc", body, "--tags", tags,
              "--media", video, "--cover", cover, "--exec"], None, None)
 
@@ -243,6 +243,29 @@ def _runner(task_id: str, cmd: list[str], status_file: Path | None, code_file: P
     started = time.time()
     deadline_s = int(_TASKS[task_id].get("timeout_s") or PUBLISH_TIMEOUT)
     pid_file = accounts.PUBLISH_DIR / f"task-{task_id}.pid"
+
+    # 发布前先真校验登录态：marker 只是"上次成功"标记，cookie 过期是发布失败第一原因。
+    # whoami 会起浏览器（B站是纯 HTTP），失败时任务直接失败并引导重新扫码。
+    with _LOCK:
+        _TASKS[task_id].update(state="running", message="正在校验登录态…")
+        _save()
+    try:
+        identity = accounts.whoami(_TASKS[task_id]["platform"], force=True)
+    except accounts.AccountError as error:
+        with _LOCK:
+            _TASKS[task_id].update(state="failed", relogin=True,
+                                   message=f"登录态校验失败：{error}",
+                                   finished_at=_now())
+            _save()
+        return
+    if not identity.get("loggedIn"):
+        with _LOCK:
+            _TASKS[task_id].update(state="failed", relogin=True,
+                                   message="登录态已失效，请到「账号登录」页重新扫码后再试",
+                                   finished_at=_now())
+            _save()
+        return
+
     with log_path.open("a", encoding="utf-8") as handle:
         handle.write(f"\n===== {_now()} 发布 {_TASKS[task_id]['platform']} =====\n")
         handle.write("CMD: " + " ".join(cmd) + "\n")
@@ -298,8 +321,12 @@ def _runner(task_id: str, cmd: list[str], status_file: Path | None, code_file: P
         if task.get("state") == "cancelled":
             return  # cancel() 已经收尾，不要覆盖成 failed
         tail = accounts.tail_text(log_path, 4000).strip().splitlines()
+        already_failed = task.get("state") == "failed" and "超时" in str(task.get("message") or "")
         task.update(state="success" if code == 0 else "failed",
-                    message=("发布成功" if code == 0 else f"发布失败（退出码 {code}）"),
+                    # 超时已经写过「发布超时」，别再用「退出码 -15」盖掉真实原因
+                    message=("发布成功" if code == 0
+                             else str(task.get("message") or "") if already_failed
+                             else f"发布失败（退出码 {code}）"),
                     detail="\n".join(tail[-12:]),
                     finished_at=_now(),
                     exit_code=code)
@@ -337,9 +364,10 @@ def start(project: dict, platform: str, meta: dict) -> dict:
     if not accounts.is_logged_in(platform):
         raise accounts.AccountError(f"{cfg['name']} 还没登录，先去账号页扫码")
     cmd, status_file, code_file = _publish_command(platform, meta)
-    # 上传时长和视频体积相关：基础 15 分钟，每 100MB 再加 2 分钟，避免大视频被误杀。
+    # 上传时长和视频体积相关：基础 20 分钟，每 10MB 再加 6 秒（74MB≈20 分钟）。
+    # 原先是 15 分钟 + 2 秒/MB，74MB 只有 900s，快手「上传+转码」会被误杀成失败。
     size_mb = meta["video"].stat().st_size / (1024 * 1024)
-    timeout_s = max(PUBLISH_TIMEOUT, int(600 + size_mb * 2))
+    timeout_s = max(PUBLISH_TIMEOUT, int(600 + size_mb * 6))
     task_id = uuid.uuid4().hex[:12]
     root = workspace.project_dir(project["id"])
     log_path = root / "publish" / f"publish-{platform}.log"

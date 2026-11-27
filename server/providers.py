@@ -109,6 +109,7 @@ DEFAULT_CONFIG = {
     "runtime": {
         "ffmpeg_path": "ffmpeg",
         "ffprobe_path": "",
+        "video_encoder": "libx264",
         "worker_count": 4,
         "platform": "auto",
         "project_dir": "Documents/EaselMotionStudio",
@@ -193,6 +194,10 @@ def apply_runtime_environment(config: dict) -> None:
     ffmpeg_path = str(runtime.get("ffmpeg_path") or "ffmpeg")
     os.environ["EASEL_FFMPEG"] = ffmpeg_path
     os.environ["EASEL_FFPROBE"] = _resolved_ffprobe(ffmpeg_path, runtime.get("ffprobe_path"))
+    # 视频编码器：libx264（默认）/ h264_videotoolbox（Mac 硬编）/ auto。
+    # 渲染模块通过 visuals.video_codec_args() 读取。
+    encoder = str(runtime.get("video_encoder") or "").strip() or "libx264"
+    os.environ["EASEL_ENCODER"] = encoder
 
 
 def _resolved_ffprobe(ffmpeg_path: str, ffprobe_path: str | None) -> str:
@@ -784,12 +789,51 @@ def check_one(config: dict, capability: str, name: str, overrides: dict | None =
 
 # type 决定体检方式，不允许从表单覆盖；其余标量字段都可以按引擎单独保存。
 UNEDITABLE_FIELDS = ("type", "active")
+# GET /api/providers 返回的配置里，真实密钥不回传前端，用这个哨兵占位；
+# 保存/试连时遇到哨兵或空值就沿用库里已存的真值（留空 = 保持不变）。
+AUTH_MASK = "__EASEL_SAVED__"
+
+
+def mask_config(config: dict) -> dict:
+    """返回给前端的配置副本：真实密钥替换为哨兵，env: 引用原样保留。"""
+    masked = deepcopy(config)
+    for section in (masked.get("providers") or {}).values():
+        if not isinstance(section, dict):
+            continue
+        for provider in section.values():
+            if not isinstance(provider, dict):
+                continue
+            auth = str(provider.get("auth") or "")
+            if auth and not auth.startswith("env:"):
+                provider["auth"] = AUTH_MASK
+    return masked
+
+
+def restore_saved_auth(config: dict, previous: dict | None) -> dict:
+    """把掩码/空 auth 还原成库里已存的真值（全量保存路径用）。"""
+    previous = previous or {}
+    for capability, section in (config.get("providers") or {}).items():
+        if not isinstance(section, dict):
+            continue
+        previous_section = (previous.get("providers") or {}).get(capability)
+        if not isinstance(previous_section, dict):
+            continue
+        for name, provider in section.items():
+            if not isinstance(provider, dict) or provider.get("auth") not in ("", AUTH_MASK):
+                continue
+            previous_provider = previous_section.get(name)
+            if isinstance(previous_provider, dict) and previous_provider.get("auth"):
+                provider["auth"] = previous_provider["auth"]
+    return config
 
 
 def apply_overrides(provider: dict, values: dict | None) -> dict:
     merged = deepcopy(provider)
     for key, value in (values or {}).items():
         if not isinstance(key, str) or key in UNEDITABLE_FIELDS or key.startswith("_"):
+            continue
+        if key == "auth" and (value is None or str(value).strip() in ("", AUTH_MASK)):
+            # auth 是回传敏感字段：空值/哨兵都表示"保持已存值"，不覆盖。
             continue
         if value is None:
             merged[key] = ""

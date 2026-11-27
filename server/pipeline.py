@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import traceback
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -231,6 +232,9 @@ def _make_logger(job: dict):
     root = workspace.project_dir(job["project_id"])
     log_path = root / "logs" / f"{job['step']}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    # 渲染类步骤每秒都有进度日志；每条都开一次 SQLite 连接会和前端轮询互相拖慢。
+    # 文件日志照写；DB 状态按时间窗合并（步骤收尾状态由 execute_job 直接落库，不受节流影响）。
+    state = {"last_write": 0.0, "pending": {}}
 
     def log(message: str, progress: int | None = None) -> None:
         line = f"[{datetime.now(timezone.utc).isoformat(timespec='seconds')}] {message}"
@@ -239,7 +243,11 @@ def _make_logger(job: dict):
         fields: dict = {"message": str(message)[:400]}
         if progress is not None:
             fields["progress"] = max(0, min(99, int(progress)))
-        update_job(job["id"], **fields)
+        state["pending"] = fields
+        if time.monotonic() - state["last_write"] >= 1.0:
+            update_job(job["id"], **fields)
+            state["pending"] = {}
+            state["last_write"] = time.monotonic()
 
     return log
 

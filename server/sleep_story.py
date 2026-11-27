@@ -1400,7 +1400,7 @@ def render_frames(project: dict, template: dict, timeline: dict, log=None) -> st
     command = [
         _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+        *visuals.video_codec_args(width, height, fps, crf=18),
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(temp),
     ]
     # 帧写入是阻塞的：用 watchdog 在硬截止后 kill，避免 ffmpeg 卡死时整个任务永远 running。
@@ -1625,6 +1625,15 @@ def run_qc(project: dict, template: dict) -> dict:
     timeline = _read_json(root / "timeline.json", {}) or {}
     fps = int(timeline.get("fps") or 30)
     duration = float(timeline.get("duration") or 0)
+    # QC 的画面区域原来按 960×720 写死；换画布（如 1080×1920）区域会跑偏，
+    # 改成按实际帧尺寸等比换算（基准值就是 960×720 下的原坐标）。
+    frame_w = int(timeline.get("width") or 960)
+    frame_h = int(timeline.get("height") or 720)
+
+    def scaled_region(x0, y0, x1, y1) -> tuple[int, int, int, int]:
+        return (int(x0 * frame_w / 960), int(y0 * frame_h / 720),
+                int(x1 * frame_w / 960), int(y1 * frame_h / 720))
+
     cache = root / "qc" / "frames"
     cache.mkdir(parents=True, exist_ok=True)
     frames: dict[str, object] = {}
@@ -1656,7 +1665,7 @@ def run_qc(project: dict, template: dict) -> dict:
     sfx = root / "render" / "sfx.wav"
     centroid = _spectral_centroid(_read_wav_samples(sfx)) if sfx.exists() else 0
     check("1.9s 落位低频鼓点", 0 < centroid < 1500 or not sfx.exists(), f"{centroid:.0f} Hz")
-    region = (100, 100, 540, 330)
+    region = scaled_region(100, 100, 540, 330)
     left_img = grab("g", 2.3).crop(region)
     right_img = grab("h", 3.7).crop(region)
     from PIL import ImageStat as Stat
@@ -1674,7 +1683,7 @@ def run_qc(project: dict, template: dict) -> dict:
         return total / weight if weight else 0
 
     shift = centroid_x(right_img) - centroid_x(left_img)
-    check("CD 从卡下抽出", shift >= 40, f"{shift:.0f}px")
+    check("CD 从卡下抽出", shift >= max(20, int(40 * frame_w / 960)), f"{shift:.0f}px")
 
     starts = [float(seg.get("start") or 0) for seg in timeline.get("segments", [])]
     for name, index in (("开场旁白进入", 0), ("第一节旁白进入", min(2, len(starts) - 1)),
@@ -1813,30 +1822,78 @@ def _gold_text(image, text: str, font, xy, stroke_width: int) -> None:
     image.paste(grad.resize((W, H)), (0, 0), mask)
 
 
-def _fit_cover_title(text: str, max_width: int, start: int, floor: int, max_lines: int = 2):
-    """封面大字：按像素宽换行（最多 max_lines 行）+ 自动缩字号（毛笔字体）。"""
-    from PIL import Image, ImageDraw
+_COVER_ONE_LINE_MAX = 7  # 参考旧封面：「十大意难平人物」7 字一行，「明修栈道 暗度陈仓」8 字两行
 
-    dummy = ImageDraw.Draw(Image.new("RGB", (8, 8)))
-    size = start
+
+def _split_cover_title(text: str, max_lines: int = 2) -> list[str]:
+    """把封面大字切成行：先按词组断，再两头均分，不从词中间硬切。
+
+    旧实现按像素宽度逐字硬切，切出来是「睡前历史人 / 物志 东北 / 王张作霖」这种断词；
+    而且最后一行是在循环外补的，``len(lines) > max_lines`` 的校验漏掉它——所以限 2 行
+    也能出 3 行，把整张脸都盖住了。
+    """
+    text = " ".join(str(text or "").split())
+    if not text:
+        return []
+    parts = text.split(" ")
+    if 2 <= len(parts) <= max_lines:
+        return parts
+    text = "".join(parts)
+    if len(text) <= _COVER_ONE_LINE_MAX:
+        return [text]
+    lines: list[str] = []
+    rest = text
+    while rest and len(lines) < max_lines - 1:
+        ideal = len(rest) // (max_lines - len(lines))
+        best = ideal
+        best_score = None
+        for candidate in range(max(2, ideal - 2), min(len(rest) - 2, ideal + 2) + 1):
+            # 均分点附近挑一个「不断词、不带虚词开头」的位置
+            score = abs(candidate - ideal)
+            score += 2.0 if rest[candidate] in "的了与和及之" else 0.0
+            score += 1.5 if rest[candidate - 1] in "的了" else 0.0
+            if best_score is None or score < best_score:
+                best, best_score = candidate, score
+        lines.append(rest[:best])
+        rest = rest[best:]
+    if rest:
+        lines.append(rest)
+    return lines
+
+
+def _fit_cover_title(lines: list[str], max_width: int, draw, start: int, floor: int):
+    """封面大字自适应字号：所有行都塞进 ``max_width`` 为止（毛笔字按像素量）。"""
+    size = max(floor, start)
     while size > floor:
         font = _load_font(_BRUSH_FONT_CANDIDATES, size)
-        lines, current, ok = [], "", True
-        for ch in text:
-            if current and dummy.textlength(current + ch, font=font) > max_width:
-                lines.append(current)
-                current = ch
-                if len(lines) > max_lines:
-                    ok = False
-                    break
-            else:
-                current += ch
-        if ok and current:
-            lines.append(current)
-        if ok and lines and all(dummy.textlength(t, font=font) <= max_width for t in lines):
+        if all(draw.textlength(line, font=font) <= max_width for line in lines):
             return lines, font
         size -= 4
-    return [text], _load_font(_BRUSH_FONT_CANDIDATES, floor)
+    return lines, _load_font(_BRUSH_FONT_CANDIDATES, floor)
+
+
+def _fit_cover_hook(text: str, max_width: int, draw, start: int, floor: int):
+    """钩子句：先缩字号，缩到下限还放不下才断两行（参考旧封面都是一行）。"""
+    text = " ".join(str(text or "").split())
+    lines = [text] if text else [""]
+    size = max(floor, start)
+    split_done = False
+    while size >= floor:
+        font = _load_font(_SONG_FONT_CANDIDATES, size)
+        if all(draw.textlength(line, font=font) <= max_width for line in lines):
+            return lines, font
+        if size <= floor and not split_done and len(text) >= 12:
+            cut = len(text) // 2
+            for index in range(cut, min(len(text) - 3, cut + 6)):
+                if text[index] in "，,。！？":
+                    cut = index + 1
+                    break
+            lines = [text[:cut], text[cut:]]
+            split_done = True
+            size = start  # 断行后重新从大字号试
+            continue
+        size -= 2
+    return lines, _load_font(_SONG_FONT_CANDIDATES, floor)
 
 
 def build_publish(project: dict, template: dict, metadata: dict | None = None) -> dict:
@@ -1852,11 +1909,13 @@ def build_publish(project: dict, template: dict, metadata: dict | None = None) -
     timeline = _read_json(root / "timeline.json", {}) or {}
     # 发布文案走旧流程规则（睡前故事篇之X分钟…，≤50 字，5 个标签）：
     # 只有用户显式改过文案才用传入值，否则一律按脚本自动生成，避免项目名当标题。
+    script = ""
+    copywriter = None
     try:
         try:
-            from . import copywriter
+            from . import copywriter  # noqa: F811 - 下面回退用同一名字
         except ImportError:
-            import copywriter  # type: ignore
+            import copywriter  # type: ignore  # noqa: F811
         script = (root / "script.txt").read_text(encoding="utf-8", errors="replace") if (root / "script.txt").is_file() else ""
         rule_copy = copywriter.sleep_copy(project, timeline, script)
     except Exception:  # noqa: BLE001
@@ -1878,8 +1937,19 @@ def build_publish(project: dict, template: dict, metadata: dict | None = None) -
     shots = timeline.get("shots") or build_shots(timeline)
     art_path = Path(shots[0][2]) if shots else root / "scenes" / "opening.png"
     art = Image.open(art_path).convert("RGB") if art_path.is_file() else Image.new("RGB", (960, 720), (20, 28, 44))
-    hook = str(metadata.get("hook") or "戴上耳机，听完就睡")
-    cover_title = str(project.get("name") or "睡前故事")
+    # 封面：大字只放主题（「东北王张作霖」），栏目前缀和时长留给品牌行/播放器——
+    # 以前把整串项目名刷上去（睡前历史人物志 东北王张作霖），必然挤成三行压住脸。
+    cover_title = ""
+    hook = str(metadata.get("hook") or "").strip()
+    if copywriter is not None:
+        try:
+            cover_title = copywriter.cover_title(script, str(project.get("name") or ""))
+            hook = hook or copywriter.cover_hook(script)
+        except Exception:  # noqa: BLE001
+            cover_title = ""
+    if not cover_title:
+        cover_title = str(project.get("name") or "睡前故事").split("·")[-1].strip() or "睡前故事"
+    hook = hook or "戴上耳机，听完就睡"
     for dot in ("·", "•", "・", "∙"):  # 毛笔字体无「·」字形，渲染成方框
         cover_title = cover_title.replace(dot, " ")
     cover_title = " ".join(cover_title.split())
@@ -1887,33 +1957,50 @@ def build_publish(project: dict, template: dict, metadata: dict | None = None) -
     cover_dir = root / "publish"
     cover_dir.mkdir(parents=True, exist_ok=True)
     covers = {}
-    for name, width, height in (("cover_douyin.png", 1080, 1440), ("cover_kuaishou.png", 960, 540)):
-        # 源流程版式：主题画铺底 + 逐行自适应压暗 + 金色毛笔大字 + 钩子句 + 品牌行
+    # 抖音要两张：竖封面 3:4（主页/信息流用这张）+ 横封面 4:3（搜索、合集用）。
+    # 只出竖版时，横版是平台拿竖版裁出来的，底部的字会被裁掉一半。
+    for name, width, height in (
+        ("cover_douyin.png", 1080, 1440),
+        ("cover_douyin_4x3.png", 1440, 1080),
+        ("cover_kuaishou.png", 960, 540),
+    ):
+        # 源流程版式：主题画铺底 + 逐行自适应压暗 + 底部成组的「金色毛笔大字 / 钩子句 / 品牌行」。
+        # 文字必须落在下三分之一：主角的脸在上半张，字压脸既看不清人也不好看。
         canvas = _cover_darken(_cover_fit(ImageEnhance.Color(art).enhance(1.2), width, height))
         d = ImageDraw.Draw(canvas, "RGBA")
         u = height / 1440
         mx = int(60 * u)
         maxw = width - mx * 2
-        clines, cfont = _fit_cover_title(cover_title, maxw,
-                                         int((196 if len(cover_title) > 8 else 250) * u), int(84 * u))
-        y = int(100 * u)
+        clines = _split_cover_title(cover_title)
+        longest = max((len(line) for line in clines), default=1)
+        start = int(min(250, max(150, 1180 / max(1, longest))) * u)
+        clines, cfont = _fit_cover_title(clines, maxw, d, start, int(96 * u))
+        hlines, hfont = _fit_cover_hook(hook, maxw, d, int(50 * u), int(30 * u))
+        bf = _load_font(_SONG_FONT_CANDIDATES, int(40 * u))
+
+        line_step = int(cfont.size * 1.06)
+        title_h = line_step * len(clines)
+        hook_h = int(hfont.size * 1.22) * len(hlines)
+        gap_title = int(46 * u)
+        gap_brand = int(36 * u)
+        bottom = int(height * 0.09)  # 参考旧封面：整块文字压在下三分之一，底部留白约 9%
+        block_h = title_h + gap_title + hook_h + gap_brand + bf.size
+        y = height - bottom - block_h
+
         for line in clines:
             tw = d.textlength(line, font=cfont)
             _gold_text(canvas, line, cfont, ((width - tw) / 2, y), max(int(5 * u), cfont.size // 24))
-            y += int(cfont.size * 1.04)
-        # 钩子句（宋体米金色 + 描边，放不下自动缩）
-        sf = _load_font(_SONG_FONT_CANDIDATES, int(54 * u))
-        while d.textlength(hook, font=sf) > maxw and sf.size > int(30 * u):
-            sf = _load_font(_SONG_FONT_CANDIDATES, sf.size - 2)
-        sw_ = d.textlength(hook, font=sf)
-        d.text(((width - sw_) / 2, y + int(26 * u)), hook, font=sf, fill=(240, 216, 166),
-               stroke_width=max(2, int(3 * u)), stroke_fill=(20, 14, 8))
-        # 品牌行（底部居中）
-        bf = _load_font(_SONG_FONT_CANDIDATES, int(40 * u))
+            y += line_step
+        y += gap_title
+        for line in hlines:
+            lw = d.textlength(line, font=hfont)
+            d.text(((width - lw) / 2, y), line, font=hfont, fill=(240, 216, 166),
+                   stroke_width=max(2, int(3 * u)), stroke_fill=(20, 14, 8))
+            y += int(hfont.size * 1.22)
+        y += gap_brand
         brand_text = f"{_BRAND_TITLE} · 睡前栏目"
         bw = d.textlength(brand_text, font=bf)
-        d.text(((width - bw) / 2, height - int(80 * u) - bf.size), brand_text, font=bf,
-               fill=(226, 222, 214, 235))
+        d.text(((width - bw) / 2, y), brand_text, font=bf, fill=(226, 222, 214, 235))
         target = cover_dir / name
         canvas.save(target)
         covers[name] = target
@@ -1926,10 +2013,12 @@ def build_publish(project: dict, template: dict, metadata: dict | None = None) -
     files = {}
     for platform in ("douyin", "kuaishou"):
         cover = "cover_douyin.png" if platform == "douyin" else "cover_kuaishou.png"
+        cover_line = (f"封面：{cover}（竖 3:4）+ cover_douyin_4x3.png（横 4:3）"
+                      if platform == "douyin" else f"封面：{cover}")
         text = (
             f"# {title}\n\n{description}\n\n{hashtags}\n\n"
             f"标题正文 {len(title)} 字 / 标签 {len(tags)} 个\n\n"
-            f"⚠️ {declaration}\n\n封面：{cover}\n"
+            f"⚠️ {declaration}\n\n{cover_line}\n"
             f"合集：晚风讲史 · 睡前栏目\n"
         )
         target = cover_dir / f"publish_{platform}.txt"

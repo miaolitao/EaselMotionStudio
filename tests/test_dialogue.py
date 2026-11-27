@@ -70,5 +70,17 @@ class DialogueTests(unittest.TestCase):
         self.assertEqual(dialogue.load_segments("p1"), result["segments"])
 
 
+
+class MarkerAnchorTests(unittest.TestCase):
+    def test_midline_marker_is_not_a_speaker(self):
+        lines = dialogue.parse_lines([{"id": "s1", "text": "今晚先提醒一句，注意：明晚同一时间收听。"}])
+        self.assertEqual(lines[0]["speaker"], "")
+        self.assertIn("提醒", lines[0]["text"])
+
+    def test_line_start_marker_still_works(self):
+        lines = dialogue.parse_lines([{"id": "s1", "text": "甲：你好。\n乙：好久不见。"}])
+        self.assertEqual([line["speaker"] for line in lines], ["甲", "乙"])
+
+
 if __name__ == "__main__":
     unittest.main()

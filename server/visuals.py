@@ -225,6 +225,45 @@ def palette_for(template_id: str) -> tuple[str, str, str]:
     return PALETTES.get(template_id, ("0x1c2a44", "0x080b12", "0x8fb4ff"))
 
 
+# ---- 视频编码器选择（设置 → 本地运行时 → 视频编码器，或环境变量 EASEL_ENCODER） ---- #
+
+_ENCODER_PROBE: dict = {"key": "", "available": False}
+
+
+def _videotoolbox_available() -> bool:
+    """当前 ffmpeg 是否带 h264_videotoolbox 编码器（结果按二进制缓存）。"""
+    ffmpeg = shutil.which(os.environ.get("EASEL_FFMPEG", "ffmpeg")) or os.environ.get("EASEL_FFMPEG", "ffmpeg")
+    key = str(ffmpeg)
+    if _ENCODER_PROBE.get("key") == key:
+        return _ENCODER_PROBE["available"]
+    available = False
+    try:
+        result = subprocess.run(
+            [ffmpeg, "-hide_banner", "-encoders"],
+            capture_output=True, text=True, timeout=15,
+        )
+        available = "h264_videotoolbox" in (result.stdout or "")
+    except Exception:  # noqa: BLE001 - 探测失败就当作没有
+        available = False
+    _ENCODER_PROBE["key"] = key
+    _ENCODER_PROBE["available"] = available
+    return available
+
+
+def video_codec_args(width: int, height: int, fps: int, crf: int = 22) -> list[str]:
+    """返回 ffmpeg 的视频编码参数。
+
+    EASEL_ENCODER：``libx264``（默认）/ ``h264_videotoolbox``（Mac 硬件编码，约快 3-5 倍）
+    / ``auto``（Mac 上能用就用硬件）。硬件编码器没有 CRF，用按画布估的码率；
+    探测不到编码器时自动回退 libx264，渲染永远不会因为选错编码器而失败。
+    """
+    choice = (os.environ.get("EASEL_ENCODER") or "libx264").strip().lower()
+    if choice in ("h264_videotoolbox", "auto") and _videotoolbox_available():
+        bitrate = max(2_500_000, int(width * height * fps * 0.12))
+        return ["-c:v", "h264_videotoolbox", "-b:v", str(bitrate)]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf)]
+
+
 def _render_gradient_png(width: int, height: int, c0: str, c1: str, filters: list[str], output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     source = (

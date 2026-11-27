@@ -203,6 +203,25 @@ def sleep_description(script: str) -> str:
     return f"{hook}\n{BRAND_LINE}"
 
 
+def cover_title(script: str, project_name: str = "") -> str:
+    """封面大字：只放主题（「东北王张作霖」）。
+
+    栏目前缀（睡前历史人物志）和时长（二十六分钟带你看完）都在标题行/播放器上，
+    再刷到封面就会挤成两三行、盖住主角的脸——参考旧封面的做法是只留主题。
+    """
+    _action, subject = topic_parts(script, project_name)
+    subject = re.sub(r"(的)?一生$", "", subject or "").strip()
+    subject = re.sub(r"[#*\s]+", "", subject)
+    if not subject:
+        subject = (project_name.split("·")[-1] if project_name else "").strip() or "睡前故事"
+    return subject[:12]
+
+
+def cover_hook(script: str) -> str:
+    """封面副标题：脚本开头的悬念句，压到一行能放下（参考旧封面 15–20 字）。"""
+    return _fit_clauses(hook_sentence(script), 20)
+
+
 def sleep_copy(project: dict, timeline: dict | None = None, script: str = "") -> dict:
     """按旧流程规则生成整组发布文案（标题 / 简介 / 5 标签 + 规则说明）。"""
     project = project or {}

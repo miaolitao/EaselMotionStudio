@@ -1986,7 +1986,13 @@ label input, label select { width: 100%; }
 .publish-platform.off { opacity: .55; }
 .publish-platform.picked { border-color: rgba(108, 157, 255, 0.42); background: rgba(108, 157, 255, 0.08); }
 .publish-platform input { accent-color: #4d7fe0; }
-.pp-main { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; cursor: pointer; }
+/* 全局 label 是 flex-column + 13px 下边距，这里必须显式改回一行，否则勾选/头像/昵称会竖排 */
+.pp-main {
+  display: flex; flex-direction: row; align-items: center; gap: 7px;
+  flex: 1; min-width: 0; margin-bottom: 0; cursor: pointer;
+}
+/* 全局 `label input { width:100% }` 会把勾选框撑满整行，把头像和昵称挤到下一行 */
+.publish-platform .pp-main input[type=checkbox] { width: auto; flex: none; margin: 0; }
 .publish-platform.off .pp-main { cursor: not-allowed; }
 .pp-avatar { display: inline-flex; flex: none; }
 .pp-avatar .account-avatar { width: 24px; height: 24px; font-size: 11px; }

@@ -19,6 +19,9 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 try:
     from . import accounts, audio, catalog, copywriter, imagery, pipeline, preflight, providers, publish, publish_jobs, qc, reveal, scriptwriter, sleep_story, workspace
     from .providers import (
+    AUTH_MASK,
+    mask_config,
+    restore_saved_auth,
     DEFAULT_CONFIG,
     apply_runtime_environment,
     check_all,
@@ -64,6 +67,9 @@ except ImportError:
     import sleep_story
     import workspace
     from providers import (
+    AUTH_MASK,
+    mask_config,
+    restore_saved_auth,
     DEFAULT_CONFIG,
     apply_runtime_environment,
     check_all,
@@ -440,7 +446,7 @@ class Handler(SimpleHTTPRequestHandler):
             deep = (query.get("deep", [""])[0] or "") not in ("", "0", "false")
             snapshot = providers.health_snapshot(config, deep=deep)
             return self.json_response({
-                "config": config,
+                "config": mask_config(config),
                 "health": snapshot["items"],
                 "checking": snapshot["checking"],
                 "resolved": resolved_summary(config),
@@ -779,14 +785,14 @@ class Handler(SimpleHTTPRequestHandler):
             config = body.get("config")
             if not isinstance(config, dict):
                 return self.json_response({"error": "config must be an object"}, 400)
-            config = normalize_config(config)
+            config = restore_saved_auth(normalize_config(config), get_setting("provider_config", DEFAULT_CONFIG))
             set_setting("provider_config", config)
             apply_runtime_environment(config)
             catalog.clear_cache()
             # 保存后同样走后台体检：保存动作本身要秒回，健康芯片稍后自动刷新。
             snapshot = providers.health_snapshot(config)
             return self.json_response({
-                "config": config,
+                "config": mask_config(config),
                 "health": snapshot["items"],
                 "checking": snapshot["checking"],
                 "resolved": resolved_summary(config),
@@ -817,7 +823,7 @@ class Handler(SimpleHTTPRequestHandler):
                 probe = check_one(config, capability, name)
                 items = [probe]
             return self.json_response({
-                "config": config,
+                "config": mask_config(config),
                 "items": items,
                 "resolved": resolved_summary(config),
                 "provider": probe if capability != "runtime" else None,

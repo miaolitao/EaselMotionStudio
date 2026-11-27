@@ -24,7 +24,8 @@ VOICES = (
 )
 COLORS = ("0xe58a8a", "0x8fb4ff", "0x7fe0b0", "0xe0b36e", "0xd7a6d0", "0xc8a0ff")
 
-_MARKER_RE = re.compile(r"([^\s：:。！？!?，,；;]{1,8})(?:说道|说)?\s*[：:]")
+# 说话人标记只认行首：正文中间的「注意：」「他说：」不再被当成角色名建卡。
+_MARKER_RE = re.compile(r"^[ \t]*([^\s：:。！？!?，,；;]{1,8})(?:说道|说)?\s*[：:]", re.MULTILINE)
 
 
 def parse_lines(segments: list[dict]) -> list[dict]:

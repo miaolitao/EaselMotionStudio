@@ -227,14 +227,17 @@ class AccountsTest(unittest.TestCase):
 
     def test_command_xiaohongshu_video(self):
         cmd, status, code = self._command("xiaohongshu")
-        self.assertIn("xhs_publish.py", cmd[1])
+        self.assertIn("xhs_publish.py", " ".join(cmd))
+        # -u：输出不经块缓冲，任务卡住时日志能立刻看到卡在哪
+        self.assertEqual(cmd[1], "-u")
         self.assertIn("publish-video", cmd)
         self.assertIn("--exec", cmd)
         self.assertIsNone(status)
 
     def test_command_douyin_has_sms_channel(self):
         cmd, status, code = self._command("douyin")
-        self.assertIn("douyin_publish.py", cmd[1])
+        self.assertIn("douyin_publish.py", " ".join(cmd))
+        self.assertEqual(cmd[1], "-u")
         self.assertIn("--sms-code-file", cmd)
         self.assertIn("--status-file", cmd)
         self.assertTrue(str(status).endswith("douyin.json"))
@@ -245,7 +248,8 @@ class AccountsTest(unittest.TestCase):
                              ("weixin-channels", "weixin-channels"),
                              ("zhihu", "zhihu")):
             cmd, _, _ = self._command(platform)
-            self.assertIn("web_publisher.py", cmd[1])
+            self.assertIn("web_publisher.py", " ".join(cmd))
+            self.assertEqual(cmd[1], "-u")
             self.assertEqual(cmd[cmd.index("--platform") + 1], wp)
             self.assertIn("--exec", cmd)
 

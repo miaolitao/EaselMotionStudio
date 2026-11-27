@@ -144,24 +144,31 @@ def generate_streaming(
     for attempt in range(3):
         parts: list[str] = []
         finish_reason = ""
-        for delta, reason in _chat_stream(base, model, key, system, user, chat_config):
-            if reason == "__thinking__":
-                # 推理模型的思考阶段：没有正文增量，通知调用方「思考中」避免前端像卡住。
-                if callable(on_thinking):
-                    try:
-                        on_thinking()
-                    except TypeError:
-                        on_thinking()
-                continue
-            if delta:
-                parts.append(delta)
-                if callable(on_delta):
-                    try:
-                        on_delta(delta)
-                    except TypeError:
-                        on_delta(delta)
-            if reason:
-                finish_reason = reason
+        try:
+            for delta, reason in _chat_stream(base, model, key, system, user, chat_config):
+                if reason == "__thinking__":
+                    # 推理模型的思考阶段：没有正文增量，通知调用方「思考中」避免前端像卡住。
+                    if callable(on_thinking):
+                        try:
+                            on_thinking()
+                        except TypeError:
+                            on_thinking()
+                    continue
+                if delta:
+                    parts.append(delta)
+                    if callable(on_delta):
+                        try:
+                            on_delta(delta)
+                        except TypeError:
+                            on_delta(delta)
+                if reason:
+                    finish_reason = reason
+        except (TimeoutError, OSError) as error:
+            # 断流/读超时：把已收到的字数带出来，前端知道不是模型卡住而是连接断了。
+            received = len("".join(parts))
+            raise ScriptError(
+                f"文案流式连接中断（已收到 {received} 字）：{error}"
+            ) from error
         text = "".join(parts)
         truncated = finish_reason in ("length", "max_tokens")
         # 两种情况都要加倍预算重试：显式截断、或网关直接断流（无 stop_reason）导致正文为空——
@@ -348,7 +355,11 @@ def _chat_stream(base: str, model: str, key: str, system: str, user: str, provid
 
 
 def _open_sse_stream(endpoint: str, payload: dict, headers: dict):
-    """POST 请求并返回逐行读取的 SSE 响应（OpenAI 与 Anthropic 都是 SSE）。"""
+    """POST 请求并返回逐行读取的 SSE 响应（OpenAI 与 Anthropic 都是 SSE）。
+
+    网关经常 HTTP 200 + JSON 错误体（密钥错/模型名错/额度不足），流式解析会得到
+    空流；这里先校验 Content-Type，非 event-stream 就把错误体解析出来直接报错。
+    """
     request = urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
@@ -356,7 +367,7 @@ def _open_sse_stream(endpoint: str, payload: dict, headers: dict):
         method="POST",
     )
     try:
-        return urllib.request.urlopen(request, timeout=300)
+        response = urllib.request.urlopen(request, timeout=300)
     except urllib.error.HTTPError as error:
         detail = ""
         try:
@@ -370,6 +381,26 @@ def _open_sse_stream(endpoint: str, payload: dict, headers: dict):
         raise ScriptError(f"文案接口返回 HTTP {error.code}：{detail}") from error
     except urllib.error.URLError as error:
         raise ScriptError(f"连不上文案接口：{error.reason}") from error
+    content_type = (response.headers.get("Content-Type") or "").lower()
+    if "text/event-stream" not in content_type:
+        body = ""
+        try:
+            body = response.read().decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001 - best effort
+            body = ""
+        finally:
+            response.close()
+        message = body.strip()[:300]
+        try:
+            parsed = json.loads(body)
+            if isinstance(parsed, dict):
+                error_field = parsed.get("error")
+                message = str((error_field or {}).get("message") if isinstance(error_field, dict) else error_field
+                              or parsed.get("message") or body.strip())
+        except Exception:  # noqa: BLE001 - 不是 JSON 就展示原文
+            pass
+        raise ScriptError(f"文案接口没有返回 SSE 流（Content-Type: {content_type or '未知'}）：{message[:300]}")
+    return response
 
 
 def _chat_stream_completions(base: str, model: str, key: str, system: str, user: str, provider_config: dict):
