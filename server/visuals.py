@@ -11,13 +11,18 @@ import subprocess
 from pathlib import Path
 
 try:
+    from . import paths
+except ImportError:  # running from server/ directly
+    import paths  # type: ignore
+
+try:
     from .segments import wrap_text
     from .workspace import ensure_project, project_dir
 except ImportError:
     from segments import wrap_text
     from workspace import ensure_project, project_dir
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 
 PALETTES = {

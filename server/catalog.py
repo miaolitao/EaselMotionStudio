@@ -24,8 +24,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:
-    from . import providers
+    from . import paths, providers
 except ImportError:  # running from server/ directly
+    import paths  # type: ignore
     import providers  # type: ignore
 
 CACHE_TTL = 1800
@@ -293,7 +294,7 @@ def comfy_inventory(endpoint: str) -> dict:
 
 
 def workflow_files() -> list[str]:
-    root = Path(__file__).resolve().parents[1] / "workflows"
+    root = paths.RESOURCE_ROOT / "workflows"
     if not root.is_dir():
         return []
     return sorted(path.stem for path in root.glob("*.json"))

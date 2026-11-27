@@ -9,15 +9,16 @@ import os
 from pathlib import Path
 
 try:
-    from . import segments as segment_utils
+    from . import paths, segments as segment_utils
     from . import sleep_story, visuals, workspace
 except ImportError:  # running from server/ directly
+    import paths  # type: ignore
     import segments as segment_utils  # type: ignore
     import sleep_story  # type: ignore
     import visuals  # type: ignore
     import workspace  # type: ignore
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 FPS = 24
 GAP_SECONDS = 0.25
 

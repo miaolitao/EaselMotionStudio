@@ -94,7 +94,8 @@ macOS 也可以双击 `start.command`（会自动补 Homebrew 的 PATH），Wind
 - **报题单一来源**：去重比的是片头**实际念出来的那句**（`opening/opening_tracks.json` 的 `topic_text`），不是按当前设置重算。设置改过、片头没重做时会分叉，正文就会复读片头——现在以磁盘上实际口播的文本为准。
 - 配音：模板级绑定 CosyVoice3，失败自动回退；每段 ≤150 字，逐段 QC 并写入 `tts_report.json`。
 - 画面：播放器 UI 逐帧渲染，场景 0.5s 交叉溶解；支持 agnes 云端生图（`IMG_BASE_URL` / `IMG_MODEL` / `IMG_API_KEY`），未配置时回退程序化分镜。
-- 发布：`cover_douyin.png`（1080×1440）与 `cover_kuaishou.png`（960×540），标题/简介/5 标签按 `server/copywriter.py` 的规则从脚本自动生成（不手写、不用项目名顶替），附 AI 生成声明与合集说明。
+- 发布：抖音两张（`cover_douyin.png` 竖 1080×1440 + `cover_douyin_4x3.png` 横 1440×1080）、快手 `cover_kuaishou.png`（960×540），标题/简介/5 标签按 `server/copywriter.py` 的规则从脚本自动生成（不手写、不用项目名顶替），附 AI 生成声明与合集说明。
+- 封面版式（对齐旧栏目）：**文字整块压在下三分之一、底部留白 9%**，自上而下为「金色毛笔大字 → 钩子句 → 晚风讲史 · 睡前栏目」。大字只放主题（`东北王张作霖`），栏目前缀/时长不上封面；7 字以内排一行、8 字起按词组或均分排两行，**不会从词中间硬切、最多两行**（旧实现会把 14 字项目名切成三行压住脸）。抖音横版必须单独出图，否则平台会拿竖版裁 4:3、把底部的字裁掉一半。
 
 每个项目的产物目录：
 
@@ -366,6 +367,23 @@ GET    /media/{id}/...
 ```
 
 写接口要求本机同源的 `HOST/Origin` 和 `Content-Type: application/json`，用来挡住跨站页面调用本地 API。媒体接口支持 `Range`、`HEAD`、`ETag/Last-Modified`，浏览器可以正常拖动预览视频，重复预览会走 304。
+
+## 打包成桌面应用（macOS / Windows）
+
+```bash
+scripts/build_desktop.sh        # macOS：产出 dist/EaselMotionStudio.app + .dmg
+```
+
+- 原理：pywebview 原生窗口 + 同一进程里的本地 API（PyInstaller onedir），
+  系统自带 WebView，不捆 Chromium；Windows 在 CI（`.github/workflows/desktop.yml`）
+  或本机 `pyinstaller desktop.spec` 出包。
+- 体积（实测 macOS arm64）：`.app` 142MB（ffmpeg 98MB 是大头），**ULMO dmg 51MB**；
+  `_grade` 已改纯 PIL 实现，numpy 不再进包。
+- 打包后用户数据在平台用户目录（macOS: `~/Library/Application Support/EaselMotionStudio`），
+  与仓库/开发数据完全隔离，升级不丢。
+- 不进安装包（保持首用安装）：playwright/Chromium（扫码登录用 `scripts/setup_publish.sh`）、
+  faster-whisper 及模型。
+- CI：`workflow_dispatch` 或推 `v*` tag 时自动出 macOS dmg + Windows zip 工件。
 
 ## 跨平台约定
 

@@ -18,7 +18,12 @@ import urllib.request
 from copy import deepcopy
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+try:
+    from . import paths
+except ImportError:  # running from server/ directly
+    import paths  # type: ignore
+
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 
 DEFAULT_CONFIG = {
     "providers": {
@@ -169,7 +174,7 @@ def normalize_config(stored: dict | None) -> dict:
 
 def load_env_file(path: Path | None = None) -> None:
     """Load KEY=VALUE pairs from a local .env without overriding the real environment."""
-    target = path or ROOT / ".env"
+    target = path or paths.USER_ROOT / ".env"
     try:
         lines = target.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -743,7 +748,7 @@ def _check_provider_uncached(capability: str, name: str, config: dict, runtime: 
 
 
 def _workflow_file(config: dict) -> Path | None:
-    root = Path(__file__).resolve().parents[1]
+    root = ROOT
     candidates = []
     if config.get("workflow_path"):
         candidates.append(Path(str(config["workflow_path"])).expanduser())

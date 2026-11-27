@@ -13,18 +13,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = ROOT / "data"
+try:
+    from . import paths, store
+except ImportError:  # running from server/ directly
+    import paths  # type: ignore
+    import store  # type: ignore
+
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
+DATA_DIR = paths.USER_ROOT / "data"
 # 默认产物根目录。用户可在「设置 → 产物存储位置」改到别的盘，
 # 改完后 PROJECTS_DIR 仍是默认值，实际生效目录由 projects_root() 决定。
-PROJECTS_DIR = ROOT / "data" / "projects"
+PROJECTS_DIR = paths.USER_ROOT / "data" / "projects"
 DEFAULT_PROJECTS_DIR = PROJECTS_DIR
 PROJECTS_ROOT_KEY = "projects_root"
-
-try:
-    from . import store
-except ImportError:  # running from server/ directly
-    import store  # type: ignore
 
 CANONICAL_PIPELINE = ["opening", "tts", "scenes", "timeline", "render", "mux", "qc", "publish_pack"]
 
@@ -88,7 +89,7 @@ def _normalize_root(value) -> Path | None:
         return None
     path = Path(text).expanduser()
     if not path.is_absolute():
-        path = ROOT / path
+        path = paths.USER_ROOT / path
     return path
 
 

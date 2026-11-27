@@ -11,7 +11,6 @@ from unittest.mock import patch
 from server import pipeline, store, workspace
 
 try:
-    import numpy  # noqa: F401
     from PIL import Image  # noqa: F401
     HAS_IMAGING = True
 except ImportError:
@@ -147,7 +146,7 @@ class TemplateIntegrationTests(unittest.TestCase):
         for template in pipeline.TEMPLATES["templates"]:
             with self.subTest(template=template["id"]):
                 if template["id"] == "sleep-story" and not HAS_IMAGING:
-                    self.skipTest("缺少 Pillow/numpy，跳过睡前故事端到端渲染")
+                    self.skipTest("缺少 Pillow，跳过睡前故事端到端渲染")
                 self._run_template(template)
 
 

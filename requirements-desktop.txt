@@ -1,0 +1,7 @@
+# 桌面壳打包（PyInstaller + pywebview）；开发/服务器模式不需要这个文件
+# 安装：scripts/build_desktop.sh（自动创建 .build-venv 并安装）
+# Windows：python -m pip install -r requirements-desktop.txt 后运行
+#          pyinstaller desktop.spec --noconfirm
+pywebview>=5.0
+pyinstaller>=6.10
+-r requirements.txt

@@ -9,7 +9,12 @@ import shutil
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+try:
+    from . import paths
+except ImportError:  # running from server/ directly
+    import paths  # type: ignore
+
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 
 
 def _module_missing(name: str) -> bool:

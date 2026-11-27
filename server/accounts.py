@@ -23,8 +23,13 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT / "data"
+try:
+    from .paths import RESOURCE_ROOT, USER_ROOT
+except ImportError:  # running from server/ directly
+    from paths import RESOURCE_ROOT, USER_ROOT  # type: ignore
+
+ROOT = RESOURCE_ROOT  # 发布脚本目录/子进程 cwd（只读资源）
+DATA_DIR = USER_ROOT / "data"
 ACCOUNTS_DIR = DATA_DIR / "accounts"
 LOGIN_DIR = ACCOUNTS_DIR / "_login"
 PUBLISH_DIR = ACCOUNTS_DIR / "_publish"

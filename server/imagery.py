@@ -21,12 +21,13 @@ import uuid
 from pathlib import Path
 
 try:
-    from . import visuals, workspace
+    from . import paths, visuals, workspace
 except ImportError:  # running from server/ directly
+    import paths  # type: ignore
     import visuals  # type: ignore
     import workspace  # type: ignore
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 
 

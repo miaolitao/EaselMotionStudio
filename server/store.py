@@ -11,8 +11,13 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = ROOT / "data"
+try:
+    from . import paths
+except ImportError:  # running from server/ directly
+    import paths  # type: ignore
+
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
+DATA_DIR = paths.USER_ROOT / "data"
 DB_PATH = DATA_DIR / "studio.db"
 
 _write_lock = threading.RLock()

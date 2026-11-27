@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 try:
-    from . import accounts, audio, catalog, copywriter, imagery, pipeline, preflight, providers, publish, publish_jobs, qc, reveal, scriptwriter, sleep_story, workspace
+    from . import paths, accounts, audio, catalog, copywriter, imagery, pipeline, preflight, providers, publish, publish_jobs, qc, reveal, scriptwriter, sleep_story, workspace
     from .providers import (
     AUTH_MASK,
     mask_config,
@@ -51,6 +51,7 @@ try:
         purge_orphan_jobs,
     )
 except ImportError:
+    import paths  # type: ignore
     import accounts
     import audio
     import catalog
@@ -99,7 +100,7 @@ except ImportError:
         update_project_status,
     )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 APP_DIR = ROOT / "app"
 TEMPLATES = json.loads((ROOT / "templates" / "registry.json").read_text(encoding="utf-8"))
 
@@ -464,7 +465,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json_response(check_one(provider_config(), capability, name))
         if path == "/api/tts/preview.wav":
             # 最近一次试听合成的音频；用时间戳做 URL 参数避开缓存。
-            file = ROOT / "data" / "tts_preview" / "preview.wav"
+            file = paths.USER_ROOT / "data" / "tts_preview" / "preview.wav"
             if not file.exists():
                 return self.json_response({"error": "还没有试听音频，请先点试听"}, 404)
             return self.serve_path(file)

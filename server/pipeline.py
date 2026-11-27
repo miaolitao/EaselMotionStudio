@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:
-    from . import audio, dialogue, gate, imagery, publish, qc, render, segments, sleep_story, visuals, workspace
+    from . import paths, audio, dialogue, gate, imagery, publish, qc, render, segments, sleep_story, visuals, workspace
     from .providers import DEFAULT_CONFIG, apply_runtime_environment, normalize_config
     from .store import (
         get_job,
@@ -23,6 +23,7 @@ try:
         update_project_status,
     )
 except ImportError:
+    import paths  # type: ignore
     import audio
     import dialogue
     import gate
@@ -44,7 +45,7 @@ except ImportError:
         update_project_status,
     )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 TEMPLATES = json.loads((ROOT / "templates" / "registry.json").read_text(encoding="utf-8"))
 
 # 分道并行：旁白/片头（audio 道）与分镜生图（image 道）互不依赖，可同时执行省时间；

@@ -23,13 +23,18 @@ import uuid
 from pathlib import Path
 
 try:
+    from . import paths
+except ImportError:  # running from server/ directly
+    import paths  # type: ignore
+
+try:
     from .segments import estimate_duration
     from .workspace import ensure_project, get_project_settings, media_url, project_dir, read_json, write_json
 except ImportError:
     from segments import estimate_duration
     from workspace import ensure_project, get_project_settings, media_url, project_dir, read_json, write_json
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 SAMPLE_RATE = 48000
 GAP_SECONDS = 0.25
 DEFAULT_VOICE = "Tingting"
@@ -289,7 +294,7 @@ def preview_voice(engine: str, config: dict, voice: str = "", rate=None, text: s
         ok, message = check_system_voice(merged)
         if not ok:
             raise AudioError(f"系统语音没有「{merged.get('voice')}」这个音色：{message}")
-    work = ROOT / "data" / "tts_preview"
+    work = paths.USER_ROOT / "data" / "tts_preview"
     work.mkdir(parents=True, exist_ok=True)
 
     def _synth(seg_id: str) -> Path:
