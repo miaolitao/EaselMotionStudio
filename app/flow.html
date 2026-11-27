@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>完整制作流程图 · Easel Motion Studio</title>
+<style>
+  :root { --bg:#080a0e; --panel:#10141c; --line:#1e2532; --text:#edf1f7; --muted:#8b96a8; --dim:#5d687b; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 28px 20px 56px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
+  p.lead { color: var(--muted); font-size: 12.5px; margin: 0 0 20px; }
+  .sheet { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #0b0e14; }
+  .sheet img { display: block; width: 100%; height: auto; }
+  .tips { margin-top: 18px; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .tip { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 12px 14px; }
+  .tip strong { display: block; font-size: 12.5px; margin-bottom: 4px; color: #dbe4f1; }
+  .tip span { font-size: 12px; color: var(--muted); }
+  .dl { margin: 12px 0 0; font-size: 12px; }
+  .dl a { color: #8fb4ff; text-decoration: none; }
+  .dl a:hover { text-decoration: underline; }
+  .foot { margin-top: 22px; font-size: 11.5px; color: var(--dim); }
+  .back {
+    position: fixed; top: 16px; left: 16px; z-index: 10;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 13px; border-radius: 9px;
+    background: rgba(16, 20, 28, 0.92); border: 1px solid var(--line);
+    color: var(--text); font-size: 12.5px; text-decoration: none;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  }
+  .back:hover { border-color: #2a3446; color: #cfe0ff; }
+  .back .arrow { color: #8fb4ff; font-weight: 600; }
+  @media print {
+    body { background: #fff; color: #111; }
+    .wrap { max-width: none; padding: 0; }
+    .tips, .foot, p.lead, .back { display: none; }
+    .sheet { border: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/"><span class="arrow">←</span>返回工作台</a>
+  <h1>完整制作流程</h1>
+  <p class="lead">建项目 → 生成文案 → 生成向导 8 步 → 质检 → 人工发布。一条链路 14 个动作，照着数字从上往下点。</p>
+  <div class="sheet"><img src="flow-steps.png" alt="完整制作流程图：新建项目、写文案、保存文案、片头、旁白、分镜、时间轴、画面渲染、音画封装、质量检查、发布包、时间轴复核、质量检测、发布视频"></div>
+  <p class="dl"><a href="flow-steps.png" download>下载这张图</a></p>
+  <div class="tips">
+    <div class="tip"><strong>1 · 新建项目</strong><span>选模板定画幅：睡前故事 960×720 / 4:3，所有步骤共用这套规格。建完直接进项目工作台。</span></div>
+    <div class="tip"><strong>2–3 · 写文案 → 保存</strong><span>一句话主题点「AI 起草」，或自己写；每段 ≤150 字。文案是配音、分镜、字幕的唯一输入，保存后「生成向导」才解锁。</span></div>
+    <div class="tip"><strong>4 · 片头</strong><span>固定 8.36 秒三段：原声口号、栏目标签、本期报题。报题在「项目工作台 → 旁白与片头」填，别写进正文。</span></div>
+    <div class="tip"><strong>5–6 · 旁白 · 分镜</strong><span>卡片里可直接选「本地 / API」：本地走 ComfyUI 或系统语音，API 走 agnes 生图或 OpenAI；都不可用时回退程序化分镜。</span></div>
+    <div class="tip"><strong>7–9 · 时间轴 → 渲染 → 封装</strong><span>时长由真实朗读决定，不凑时长；封装时把片头、旁白、音效混成 final.mp4。</span></div>
+    <div class="tip"><strong>10–11 · 质检 · 发布包</strong><span>14 项全过才继续；跑完产出封面、双平台文案、metadata 和 zip 发布包。</span></div>
+    <div class="tip"><strong>12–14 · 人工交付</strong><span>时间轴复核 → 质量检测 → 发布中心选渠道点「发布视频」。生成完成只算「待发布」，发布与否由人决定。</span></div>
+  </div>
+  <div class="foot">重跑任意一步时，它后面的步骤会自动回到待运行，避免用旧产物继续；撤回发布只清发布记录，不动成片与发布包。</div>
+</div>
+</body>
+</html>

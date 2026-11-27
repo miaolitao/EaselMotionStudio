@@ -1,0 +1,12 @@
+# 扫码登录 / 一键发布（可选能力，缺了不影响生成主链路）
+# 安装：scripts/setup_publish.sh
+# 或手动：python3 -m venv .venv
+#         .venv/bin/pip install -r requirements-publish.txt
+#         .venv/bin/playwright install chromium
+#
+# playwright 版本与已缓存的浏览器构建（chromium-1228）对应；升级版本后
+# 需要重新执行 .venv/bin/playwright install chromium。
+
+playwright==1.61.0
+biliup==0.4.75
+requests>=2.31

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Easel Motion Studio</title>
+  <link rel="stylesheet" href="style.css?v=53">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">E</div>
+        <div class="brand-text">
+          <strong>Easel Motion</strong>
+          <small>多类型视频生成工厂</small>
+        </div>
+      </div>
+
+      <nav id="nav" class="nav" aria-label="主导航"></nav>
+
+      <div class="sidebar-footer">
+        <div class="runtime-head">
+          <span class="live-dot"></span>
+          <span>本地运行时</span>
+          <span class="runtime-env">MPS</span>
+        </div>
+        <div class="runtime-row"><span>TTS</span><em>CosyVoice3</em></div>
+        <div class="runtime-row"><span>生图</span><em>Qwen 2.1</em></div>
+        <div class="runtime-row"><span>ASR</span><em>Whisper</em></div>
+        <button class="runtime-link" onclick="setRoute('settings')">运行时设置 <span>→</span></button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="page-head">
+          <div class="crumb">Easel Motion <span>/</span> <b id="crumb">项目</b></div>
+          <div class="page-title-row">
+            <h1 id="pageTitle">项目</h1>
+            <p id="pageSubtitle">先建项目 · 在项目里生成文案 · 再进生成向导</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="ghost" onclick="manualRefresh(this)">刷新</button>
+          <button class="primary" onclick="showCreate()"><span class="plus">+</span>新建项目</button>
+        </div>
+      </header>
+
+      <section id="view" class="content"></section>
+
+      <footer class="statusbar">
+        <span class="status-left"><span class="live-dot"></span>Easel Motion Studio · 本地模式</span>
+        <span id="runtimeStatus">API connecting…</span>
+      </footer>
+    </main>
+  </div>
+
+  <dialog id="createDialog">
+    <form id="createForm">
+      <div class="dialog-head">
+        <h2>新建项目</h2>
+        <p>选择一种视频类型作为起点，后续可随时调整。</p>
+      </div>
+      <label>项目名称<input name="name" id="projectName" value="" placeholder="例如：三国谋士谁最强" required></label>
+      <label>视频类型<select name="template_id" id="templateSelect"></select></label>
+      <div class="dialog-actions">
+        <button type="button" class="ghost" onclick="closeCreate()">取消</button>
+        <button type="submit" class="primary">创建项目</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="accountModal" class="login-overlay" hidden></div>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="app.js?v=69"></script>
+</body>
+</html>

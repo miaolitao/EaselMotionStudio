@@ -1,0 +1,214 @@
+{
+  "version": 2,
+  "pipeline": [
+    "opening",
+    "tts",
+    "scenes",
+    "timeline",
+    "render",
+    "mux",
+    "qc",
+    "publish_pack"
+  ],
+  "templates": [
+    {
+      "id": "sleep-story",
+      "name": "睡前故事",
+      "description": "CosyVoice3 温情读书，多场景轮换，4:3 播放器 UI。",
+      "canvas": {
+        "width": 960,
+        "height": 720,
+        "fps": 24,
+        "ratio": "4:3"
+      },
+      "duration_hint": "20–30 分钟",
+      "workflow": [
+        "opening",
+        "tts",
+        "scenes",
+        "timeline",
+        "render",
+        "mux",
+        "qc",
+        "publish_pack"
+      ],
+      "providers": {
+        "tts": "cosyvoice3",
+        "image": "qwen_image_2_1",
+        "asr": "whisper_int8"
+      },
+      "script_rules": "片头报题规则：固定片头口播已经念过「今天咱们聊，{topic}。」，正文从第一段开始全程禁止复读这句或任何变体（如「今天咱们聊——」「咱们今天来聊聊」等报题句式开头），直接从开场钩子进入正文，不要替片头做自我介绍。",
+      "image_style": "震撼的中国水墨奇幻插画，深蓝宝石色的夜空，金色月光，色彩浓郁饱满的电影质感，细节精致，专辑封面级品质，人物面部情绪饱满，中国古代汉服人物，厚涂插画质感，非写实照片",
+      "image_compose": "特写人像，人脸位于画面中下部，画面上三分之一留作深蓝夜空和薄云，电影感，画面里不要出现文字",
+      "image_negative": "文字，水印，字母，灰白，单色，泛黄，暗淡，平光，模糊，畸形，现代物品，写实照片，3D 渲染，现代服装，现代室内"
+    },
+    {
+      "id": "history-narration",
+      "name": "历史口播",
+      "description": "口播稿 + 图文卡 + BGM，适合长内容。",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "ratio": "16:9"
+      },
+      "duration_hint": "3–15 分钟",
+      "workflow": [
+        "opening",
+        "tts",
+        "scenes",
+        "timeline",
+        "render",
+        "mux",
+        "qc",
+        "publish_pack"
+      ],
+      "providers": {
+        "tts": "cosyvoice3",
+        "image": "qwen_image_2_1",
+        "asr": "whisper_int8"
+      },
+      "image_style": "历史纪实插画风格，古典色调，厚重的时代氛围，接近纪录片质感；人物服饰符合历史时期；不要现代物件、卡通化"
+    },
+    {
+      "id": "book-excerpt-rhythm",
+      "name": "书摘节奏片",
+      "description": "短句字幕、书封闪切、翻书声，竖屏节奏型内容。",
+      "canvas": {
+        "width": 1080,
+        "height": 1440,
+        "fps": 30,
+        "ratio": "3:4"
+      },
+      "duration_hint": "约 30–70 秒",
+      "workflow": [
+        "opening",
+        "tts",
+        "scenes",
+        "timeline",
+        "render",
+        "mux",
+        "qc",
+        "publish_pack"
+      ],
+      "providers": {
+        "tts": "omnivoice",
+        "image": "qwen_image_2_1",
+        "asr": "whisper_int8"
+      },
+      "image_style": "文艺书页质感插画，纸纹底色配手绘元素，安静克制的配色，情绪随文案起伏；不要花哨特效"
+    },
+    {
+      "id": "short-drama",
+      "name": "短剧 / 对话片",
+      "description": "角色设定、多音色、分镜续接与对白节奏。",
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30,
+        "ratio": "9:16"
+      },
+      "duration_hint": "30 秒–3 分钟",
+      "workflow": [
+        "opening",
+        "tts",
+        "scenes",
+        "timeline",
+        "render",
+        "mux",
+        "qc",
+        "publish_pack"
+      ],
+      "providers": {
+        "tts": "cosyvoice3",
+        "image": "qwen_image_2_1",
+        "asr": "whisper_int8"
+      },
+      "image_style": "影视剧照质感，自然光人像，浅景深，情绪张力强，贴近华语短剧调色；不要卡通、不要夸张变形"
+    },
+    {
+      "id": "product-promo",
+      "name": "产品宣传片",
+      "description": "卖点结构、产品画面、动效字幕与 CTA。",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "ratio": "16:9"
+      },
+      "duration_hint": "20–60 秒",
+      "workflow": [
+        "opening",
+        "tts",
+        "scenes",
+        "timeline",
+        "render",
+        "mux",
+        "qc",
+        "publish_pack"
+      ],
+      "providers": {
+        "tts": "cloud_tts",
+        "image": "cloud_image",
+        "asr": "whisper_int8"
+      },
+      "image_style": "商业广告摄影质感，干净棚拍背景，产品主体突出，光影精致；不要杂乱元素"
+    },
+    {
+      "id": "explainer",
+      "name": "知识讲解片",
+      "description": "章节结构、信息卡、示意动画与旁白。",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "ratio": "16:9"
+      },
+      "duration_hint": "1–8 分钟",
+      "workflow": [
+        "opening",
+        "tts",
+        "scenes",
+        "timeline",
+        "render",
+        "mux",
+        "qc",
+        "publish_pack"
+      ],
+      "providers": {
+        "tts": "cosyvoice3",
+        "image": "qwen_image_2_1",
+        "asr": "whisper_int8"
+      },
+      "image_style": "扁平信息插画风格，简洁图形化表达，配色统一明快；不要写实人物特写"
+    },
+    {
+      "id": "data-visualization",
+      "name": "数据可视化",
+      "description": "图表动画、数据口径说明和旁白。",
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "ratio": "16:9"
+      },
+      "duration_hint": "30 秒–5 分钟",
+      "workflow": [
+        "opening",
+        "tts",
+        "scenes",
+        "timeline",
+        "render",
+        "mux",
+        "qc",
+        "publish_pack"
+      ],
+      "providers": {
+        "tts": "cloud_tts",
+        "image": "local",
+        "asr": "whisper_int8"
+      },
+      "image_style": "数据可视化风格，图表元素清晰，网格底纹，科技蓝主色；不要乱码数字"
+    }
+  ]
+}

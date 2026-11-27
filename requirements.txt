@@ -1,0 +1,16 @@
+# Easel Motion Studio 的核心运行依赖（API 服务本身只用标准库）
+# 安装：python3 -m pip install -r requirements.txt
+
+# 睡前故事渲染 / 封面 / QC / 版式测试
+Pillow>=10.0
+
+# 睡前故事画面调色（_grade 的 scrim/vignette）
+numpy>=1.24
+
+# ---- 可选引擎（不装也能出片，只是少了对应能力）----
+# TTS 拼音 QC（不装则逐字比较）
+# pypinyin>=0.49
+# Edge TTS
+# edge-tts>=6.1
+# ASR（配置了 local_whisper 才需要）
+# faster-whisper>=1.0
