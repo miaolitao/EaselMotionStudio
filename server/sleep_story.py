@@ -544,21 +544,37 @@ def _grade(image, darken: float = 0.82, boost: bool = False,
 
     压暗让标题/字幕/卡片浮起来，左侧 scrim 给专辑卡和字幕留出对比，暗角收画面。
     不做这层处理，生成图直接铺满会显得平、亮，跟原版成片质感差一截。
+
+    纯 PIL 实现（不依赖 numpy，打包免带 ~30MB 依赖）：scrim/暗角用低分辨率
+    渐变图放大叠加——视觉精度足够，渲染逐帧调用也更快。
     """
-    import numpy as np
     from PIL import Image, ImageEnhance
 
     if boost:
         image = ImageEnhance.Color(image).enhance(1.3)
         image = ImageEnhance.Contrast(image).enhance(1.12)
-    arr = np.asarray(image.convert("RGB"), "float32") * float(darken)
-    height, width = arr.shape[:2]
-    x = np.linspace(0.0, 1.0, width, dtype="float32")[None, :]
-    y = np.linspace(0.0, 1.0, height, dtype="float32")[:, None]
-    scrim = np.clip(1.0 - x, 0.0, 1.0) ** 1.1 * scrim_strength
-    vig = 1.0 - vignette * np.clip(np.sqrt((x - 0.5) ** 2 + (y - 0.5) ** 2) * 2 - 0.3, 0, 1)
-    arr = arr * np.clip(1.0 - scrim - (1 - vig) * 0.35, 0.25, 1.0)[..., None]
-    return Image.fromarray(np.clip(arr, 0, 255).astype("uint8"))
+    base = image.convert("RGB")
+    width, height = base.size
+    # 整体压暗：直接乘系数（point 运算，无采样损失）
+    base = base.point(lambda v: max(0, min(255, int(v * darken))))
+    # 低分辨率渐变（64x64 → 放大平滑），keep = clamp(255 - scrim - (255-vig)*0.35, 64, 250)
+    grad_w, grad_h = 64, 64
+    scrim_data = [
+        scrim_strength * ((1.0 - (x + 0.5) / grad_w) ** 1.1)          # 0..~0.3，比例
+        for _y in range(grad_h) for x in range(grad_w)
+    ]
+    vig_data = [
+        1.0 - vignette * max(0.0, min(1.0,
+            ((x + 0.5) / grad_w - 0.5) ** 2 + ((y + 0.5) / grad_h - 0.5) ** 2) ** 0.5 * 2 - 0.3)
+        for y in range(grad_h) for x in range(grad_w)
+    ]
+    keep = Image.new("L", (grad_w, grad_h))
+    keep.putdata([
+        max(64, min(250, int(255 * (1.0 - scrim_data[i] - (1.0 - vig_data[i]) * 0.35))))
+        for i in range(grad_w * grad_h)
+    ])
+    keep = keep.resize((width, height), Image.Resampling.BILINEAR)
+    return Image.composite(base, Image.new("RGB", base.size, (0, 0, 0)), keep)
 
 
 def _shot_frame(shot: tuple, t: float, width: int, height: int):
