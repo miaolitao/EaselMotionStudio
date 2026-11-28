@@ -329,6 +329,8 @@ def _video_filter(
     duration: float,
     subtitles: list[tuple[Path, float, float]],
     font: str | None,
+    fade_in: bool = False,
+    fade_out: bool = False,
 ) -> str:
     filters = [
         f"scale={width}:{height}:force_original_aspect_ratio=increase",
@@ -357,9 +359,13 @@ def _video_filter(
                 f"enable='between(t,{start:.3f},{end:.3f})'",
             ]
             filters.append("drawtext=" + ":".join(parts))
-    fade_out_start = max(0.0, duration - 0.3)
-    filters.append("fade=t=in:st=0:d=0.3")
-    filters.append(f"fade=t=out:st={fade_out_start:.3f}:d=0.3")
+    # 淡入淡出只用于全片首尾：每个 clip 各自带 fade 会在拼接处叠出 0.6s 暗谷
+    # （实测亮度 47→16→39），几十段的成片看起来就是「一直在闪黑」。
+    if fade_in:
+        filters.append("fade=t=in:st=0:d=0.3")
+    if fade_out:
+        fade_out_start = max(0.0, duration - 0.3)
+        filters.append(f"fade=t=out:st={fade_out_start:.3f}:d=0.3")
     filters.append("format=yuv420p")
     return ",".join(filters)
 
@@ -374,9 +380,11 @@ def _make_clip(
     fps: int,
     subtitles: list[tuple[Path, float, float]],
     font: str | None,
+    fade_in: bool = False,
+    fade_out: bool = False,
 ) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
-    vf = _video_filter(width, height, duration, subtitles, font)
+    vf = _video_filter(width, height, duration, subtitles, font, fade_in, fade_out)
     command = [
         _ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
         "-loop", "1", "-framerate", str(fps), "-i", str(image),
@@ -418,6 +426,7 @@ def render_video(project: dict, template: dict, timeline: dict, log=None) -> str
         opening, None, opening_clip,
         float(timeline["opening"]["end"] - timeline["opening"]["start"]),
         width, height, fps, [], font,
+        fade_in=True,  # 全片开头淡入；片头结尾不再淡出，避免与第 1 段叠出暗谷
     )
     clip_paths = [opening_clip]
     total = len(timeline["segments"])
@@ -452,6 +461,7 @@ def render_video(project: dict, template: dict, timeline: dict, log=None) -> str
         _make_clip(
             image, audio, clip, clip_duration,
             width, height, fps, subtitles, font,
+            fade_out=(index == total - 1),  # 只有全片最后一段保留淡出
         )
         clip_paths.append(clip)
 
