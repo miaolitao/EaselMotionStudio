@@ -130,8 +130,12 @@ def topic_subject(project: dict) -> str:
 
 
 def topic_end_s(project: dict) -> float | None:
-    """Actual end time of the opening announcement (delay + wav duration)."""
+    """Actual end time of the opening announcement (delay + wav duration).
+
+    延迟从 opening_tracks.json 读（三段按实际时长排队后不再是固定值）。
+    """
     root = workspace.project_dir(project["id"])
+    tracks = _read_json(root / "opening" / "opening_tracks.json", {}) or {}
     topic = root / "opening" / "voB_topic.wav"
     if not topic.is_file():
         return None
@@ -140,7 +144,22 @@ def topic_end_s(project: dict) -> float | None:
             duration = handle.getnframes() / float(handle.getframerate() or SAMPLE_RATE)
     except Exception:  # noqa: BLE001 - unreadable wav falls back to the fixed body time
         return None
-    return TOPIC_DELAY_MS / 1000 + duration
+    delay = TOPIC_DELAY_MS / 1000
+    for track in tracks.get("tracks", []):
+        if track.get("file") == "voB_topic.wav":
+            delay = float(track.get("delay_ms") or TOPIC_DELAY_MS) / 1000
+    return delay + duration
+
+
+def body_at_s(project: dict) -> float:
+    """正文起点：优先读片头落盘的 body_at_s（报题说完再留气口）。"""
+    root = workspace.project_dir(project["id"])
+    tracks = _read_json(root / "opening" / "opening_tracks.json", {}) or {}
+    value = tracks.get("body_at_s")
+    try:
+        return float(value) if value else BODY_AT_S
+    except (TypeError, ValueError):
+        return BODY_AT_S
 
 
 def _normalize_text(value: str) -> str:
@@ -281,8 +300,8 @@ def build_opening(project: dict, template: dict, config: dict, log=None) -> dict
     previous_sha = str(previous.get("voice_sha1") or "")
     voice_now = str((config or {}).get("providers", {}).get("tts", {}).get("active") or "")
 
-    # 固定文案：与 QC 时间窗一致（verify_opening 的三段窗口文本）
-    slogan_text = "就它了开睡。千奇风云人物之，晚风讲史。"
+    # 固定文案：口号只念口号本身（之前误把 tag 文案拼进口号，合成 5.8s 与后两段叠音）
+    slogan_text = "就它了开睡。"
     tag_text = "千奇风云人物之，晚风讲史。"
     topic_sha1 = hashlib.sha1(text.encode("utf-8")).hexdigest()
     slogan_sha1 = hashlib.sha1(slogan_text.encode("utf-8")).hexdigest()
@@ -305,10 +324,27 @@ def build_opening(project: dict, template: dict, config: dict, log=None) -> dict
     _synthesize("栏目tag", tag_text, tag_sha1, opening / "voB_tag.wav", 15)
     _synthesize("报题", text, topic_sha1, opening / "voB_topic.wav", 25)
 
+    # 三段按实际时长顺序排队进场：前一段说完下一段才进，合成音频长度不固定也不会叠音。
+    def _wav_duration(path: Path) -> float:
+        try:
+            with wave.open(str(path), "rb") as handle:
+                return handle.getnframes() / float(handle.getframerate() or SAMPLE_RATE)
+        except Exception:  # noqa: BLE001 - 读不到就退回固定间隔
+            return 0.0
+
+    slogan_dur = _wav_duration(opening / "voB_slogan.wav") or 1.4
+    tag_dur = _wav_duration(opening / "voB_tag.wav") or 2.0
+    topic_dur = _wav_duration(opening / "voB_topic.wav") or 3.0
+    slogan_delay = SLOGAN_DELAY_MS / 1000
+    tag_delay = round(slogan_delay + slogan_dur + 0.15, 3)
+    topic_delay = round(tag_delay + tag_dur + 0.2, 3)
+    # 正文起点 = 报题说完再留一口气口；不再用写死的 8.36s，报题长就自动让位
+    body_at_s = round(topic_delay + topic_dur + 0.25, 3)
+
     tracks = [
-        {"file": "voB_slogan.wav", "delay_ms": SLOGAN_DELAY_MS, "gain": SLOGAN_GAIN, "role": "slogan"},
-        {"file": "voB_tag.wav", "delay_ms": TAG_DELAY_MS, "gain": TAG_GAIN, "role": "tag"},
-        {"file": "voB_topic.wav", "delay_ms": TOPIC_DELAY_MS, "gain": TOPIC_GAIN, "role": "topic"},
+        {"file": "voB_slogan.wav", "delay_ms": int(round(slogan_delay * 1000)), "gain": SLOGAN_GAIN, "role": "slogan"},
+        {"file": "voB_tag.wav", "delay_ms": int(round(tag_delay * 1000)), "gain": TAG_GAIN, "role": "tag"},
+        {"file": "voB_topic.wav", "delay_ms": int(round(topic_delay * 1000)), "gain": TOPIC_GAIN, "role": "topic"},
     ]
     payload = {
         "spec": "睡前栏目固定片头 0-8s：口号 + 栏目 tag + 本期报题，全部由当前配音引擎合成；正文从 8.36s 起",
@@ -322,7 +358,7 @@ def build_opening(project: dict, template: dict, config: dict, log=None) -> dict
         "tag_text": tag_text,
         "tag_sha1": tag_sha1,
         "voice_sha1": voice_now,
-        "body_at_s": BODY_AT_S,
+        "body_at_s": body_at_s,
         "tracks": tracks,
     }
     _write_json(opening / "opening_tracks.json", payload)
@@ -358,6 +394,11 @@ def verify_opening(project: dict, heard_text: str | None = None, log=None) -> di
         # 没有 ASR 时无法知道实际念了什么；不要把 expected 跟自己比当成“通过”。
         topic = root / "opening" / "voB_topic.wav"
         exists = topic.is_file() and topic.stat().st_size > 20000
+        # QC 时间窗按实际进场延迟算（三段排队后不再是固定 0/1.5/3.6s）
+        delays = {t.get("role"): float(t.get("delay_ms") or 0) / 1000 for t in tracks.get("tracks", [])}
+        slogan_at = delays.get("slogan", 0.0)
+        tag_at = delays.get("tag", 1.5)
+        topic_at = delays.get("topic", 3.6)
         result = {
             "expected": expected,
             "heard": None,
@@ -366,7 +407,11 @@ def verify_opening(project: dict, heard_text: str | None = None, log=None) -> di
             "method": "not_measured",
             "text_verified": False,
             "ok": exists,
-            "windows": [(0.0, 1.5, "就它了开睡"), (1.5, 3.6, "千奇风云人物之"), (3.6, 7.2, expected)],
+            "windows": [
+                (slogan_at, tag_at, "就它了开睡"),
+                (tag_at, topic_at, "千奇风云人物之"),
+                (topic_at, topic_at + 4.0, expected),
+            ],
         }
         _write_json(root / "opening" / "verify.json", result)
         if not result["ok"]:

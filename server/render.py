@@ -205,8 +205,8 @@ def build_timeline(
     settings = settings or workspace.get_project_settings(project["id"])
     sleep = template.get("id") == "sleep-story"
     if sleep:
-        opening_duration = float(sleep_story.BODY_AT_S)
-        # 报题口播实际可能超过 8.36s 固定片头，正文起点要让开，避免两句话叠在一起
+        opening_duration = sleep_story.body_at_s(project)
+        # 报题口播实际可能超过固定片头，正文起点要让开，避免两句话叠在一起
         topic_end = sleep_story.topic_end_s(project)
         if topic_end:
             opening_duration = max(opening_duration, topic_end + 0.25)
