@@ -740,16 +740,15 @@ _GEORGIA_CANDIDATES = [
 
 
 def _require_imaging() -> None:
-    """Fail with an install hint instead of a bare ModuleNotFoundError."""
+    """Fail with an install hint instead of a bare ModuleNotFoundError.
+
+    调色已改纯 PIL 实现，不再依赖 numpy（desktop.spec 也排除它）。
+    """
     missing = []
     try:
         import PIL  # noqa: F401
     except ImportError:
         missing.append("Pillow")
-    try:
-        import numpy  # noqa: F401
-    except ImportError:
-        missing.append("numpy")
     if missing:
         raise RuntimeError(
             f"睡前故事渲染需要 {' + '.join(missing)}；"
