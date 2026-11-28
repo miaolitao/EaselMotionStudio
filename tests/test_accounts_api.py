@@ -138,6 +138,89 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(calls, ["kuaishou"])
         self.assertTrue((self.root / "accounts" / "whoami.json").is_file())
 
+    # ---------------- 已登录无身份时自动补抓 ----------------
+
+    def _health_ok(self):
+        return {"scripts_ok": True, "playwright": True, "ok": True,
+                "scripts_root": "", "python": "", "playwright_ok": True,
+                "biliup": "", "profile_base": "", "profiles": [],
+                "login_dir": "", "reason": ""}
+
+    def test_list_accounts_backfills_missing_identity(self):
+        """从旧项目迁移过来的账号只有登录标记：进账号页要后台补抓头像/昵称。"""
+        (self.login_dir / "douyin.json").write_text(
+            json.dumps({"state": "success", "message": "晚风讲史"}), encoding="utf-8")
+        started = []
+
+        def fake_start_whoami(platform, force=True):
+            started.append(platform)
+            return {"state": "running"}
+
+        accounts._IDENTITY_BACKFILLED.clear()
+        with patch.object(accounts, "health", lambda refresh=False: self._health_ok()), \
+             patch.object(accounts, "start_whoami", fake_start_whoami):
+            accounts.list_accounts()
+        self.assertIn("douyin", started)
+        self.assertIn("douyin", accounts._IDENTITY_BACKFILLED)
+
+    def test_backfill_skips_identity_cached_and_logged_out(self):
+        """有身份缓存的、没登录的都不补抓：不要为看头像白起一轮浏览器。"""
+        (self.login_dir / "douyin.json").write_text(
+            json.dumps({"state": "success", "message": "晚风讲史"}), encoding="utf-8")
+        accounts._WHOAMI_LOADED = True  # 不读盘，直接往内存塞身份
+        with accounts._CACHE_LOCK:
+            accounts._WHOAMI_CACHE["douyin"] = (
+                1.0, {"loggedIn": True, "name": "晚风讲史", "avatar": "http://x/a.jpg"})
+        started = []
+
+        def fake_start_whoami(platform, force=True):
+            started.append(platform)
+            return {"state": "running"}
+
+        accounts._IDENTITY_BACKFILLED.clear()
+        with patch.object(accounts, "health", lambda refresh=False: self._health_ok()), \
+             patch.object(accounts, "start_whoami", fake_start_whoami):
+            accounts.list_accounts()
+        self.assertEqual(started, [])
+        accounts._WHOAMI_LOADED = False
+        with accounts._CACHE_LOCK:
+            accounts._WHOAMI_CACHE.clear()
+
+    def test_backfill_runs_once_per_service_cycle(self):
+        """一个服务周期每个平台只补一次：刷新页面不能反复起浏览器。"""
+        (self.login_dir / "kuaishou.json").write_text(
+            json.dumps({"state": "success", "message": "小快"}), encoding="utf-8")
+        started = []
+
+        def fake_start_whoami(platform, force=True):
+            started.append(platform)
+            return {"state": "running"}
+
+        accounts._IDENTITY_BACKFILLED.clear()
+        with patch.object(accounts, "health", lambda refresh=False: self._health_ok()), \
+             patch.object(accounts, "start_whoami", fake_start_whoami):
+            accounts.list_accounts()
+            accounts.list_accounts()
+        self.assertEqual(started, ["kuaishou"])
+
+    def test_backfill_skipped_when_env_broken(self):
+        """脚本/playwright 不齐时 whoami 必失败：环境坏了就不要白起浏览器。"""
+        (self.login_dir / "douyin.json").write_text(
+            json.dumps({"state": "success", "message": "晚风讲史"}), encoding="utf-8")
+        started = []
+
+        def fake_start_whoami(platform, force=True):
+            started.append(platform)
+            return {"state": "running"}
+
+        accounts._IDENTITY_BACKFILLED.clear()
+        broken = self._health_ok()
+        broken["scripts_ok"] = False
+        with patch.object(accounts, "health", lambda refresh=False: broken), \
+             patch.object(accounts, "start_whoami", fake_start_whoami):
+            accounts.list_accounts()
+        self.assertEqual(started, [])
+
     def test_bilibili_uses_cookie_file(self):
         self.assertFalse(accounts.is_logged_in("bilibili"))
         self.cookie.parent.mkdir(parents=True, exist_ok=True)

@@ -687,6 +687,10 @@ def _save_whoami_cache() -> None:
 _AUTO_IDENTITY: set[str] = set()
 IDENTITY_DELAY_S = 4  # 等登录脚本关掉自己的浏览器：同一 profile 抢锁会让 whoami 直接失败
 
+# 进账号页时「已登录但没身份」平台的补抓记录：一个服务周期只补一次，
+# 不然每次刷新页面都起一轮浏览器。
+_IDENTITY_BACKFILLED: set[str] = set()
+
 
 def _auto_capture_identity(platform: str) -> None:
     """登录刚成功时后台抓一次昵称/头像。
@@ -753,7 +757,9 @@ def whoami(platform: str, force: bool = False) -> dict:
         return {"loggedIn": False, "name": "", "avatar": ""}
     with _CACHE_LOCK:
         hit = _WHOAMI_CACHE.get(platform)
-    if not force and hit and time.time() - hit[0] < _WHOAMI_TTL and hit[1].get("loggedIn") == is_logged_in(platform):
+    # 身份不全（缺昵称/头像）的缓存短 TTL：尽快过期重抓，头像才能自愈（同旧项目逻辑）
+    ttl = min(_WHOAMI_TTL, 60) if hit and hit[1].get("loggedIn") and not (hit[1].get("name") and hit[1].get("avatar")) else _WHOAMI_TTL
+    if not force and hit and time.time() - hit[0] < ttl and hit[1].get("loggedIn") == is_logged_in(platform):
         return hit[1]
     try:
         result = subprocess.run(_whoami_command(platform, cfg), cwd=str(ROOT), env=_env(),
@@ -890,6 +896,30 @@ def logout(platform: str) -> dict:
 # 账号清单
 # --------------------------------------------------------------------------- #
 
+def _backfill_identities(accounts: list[dict]) -> None:
+    """已登录却没头像/昵称的账号，后台静默补抓一次。
+
+    从旧项目迁移过来 / 在旧版本里登录过的账号只有「已登录」标记，没有身份缓存
+    （data/accounts/whoami.json 里没这条），用户看到的就是一排首字母占位。
+    这里进账号页时自动补：起一次 whoami（复用 start_whoami 的单飞锁），
+    抓到就落盘，之后每次打开秒显示。同一平台一个服务周期只补一次。
+    """
+    env = health()
+    if not env["scripts_ok"] or not env["playwright"]:
+        return  # 环境不齐时 whoami 必失败，不要白起浏览器
+    for item in accounts:
+        platform = item["platform"]
+        if not item["loggedIn"] or platform in _IDENTITY_BACKFILLED:
+            continue
+        with _CACHE_LOCK:
+            cached = _WHOAMI_CACHE.get(platform)
+        if cached and (cached[1].get("name") or cached[1].get("avatar")):
+            _IDENTITY_BACKFILLED.add(platform)
+            continue  # 有身份就不动；只是内存丢了缓存才会走到这
+        _IDENTITY_BACKFILLED.add(platform)  # 失败也只补一次：网络/风控原因反复起浏览器更糟
+        start_whoami(platform, force=True)
+
+
 def list_accounts(refresh_health: bool = False) -> dict:
     _load_whoami_cache()  # 先把上次抓到的昵称/头像读出来，重启服务后也能直接显示
     info = health(refresh=refresh_health)
@@ -910,6 +940,7 @@ def list_accounts(refresh_health: bool = False) -> dict:
             "profile": cfg.get("profile", ""),
             "note": note,
         })
+    _backfill_identities(accounts)
     with _CACHE_LOCK:
         cached = {key: value[1] for key, value in _WHOAMI_CACHE.items()}
     return {"accounts": accounts, "health": info, "whoami": cached}
