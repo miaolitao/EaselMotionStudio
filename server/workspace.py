@@ -21,10 +21,13 @@ except ImportError:  # running from server/ directly
 
 ROOT = paths.RESOURCE_ROOT  # 只读资源（app/assets/templates/workflows/发布脚本）
 DATA_DIR = paths.USER_ROOT / "data"
-# 默认产物根目录。用户可在「设置 → 产物存储位置」改到别的盘，
-# 改完后 PROJECTS_DIR 仍是默认值，实际生效目录由 projects_root() 决定。
-PROJECTS_DIR = paths.USER_ROOT / "data" / "projects"
-DEFAULT_PROJECTS_DIR = PROJECTS_DIR
+# 默认产物根目录。打包态落到用户可见的地方（macOS 下载 / Windows C 盘）——
+# 那里放的是「生成的视频和过程产物」，用户要能直接找到、手动备份；
+# 数据库/登录态等内部数据仍在数据根（paths.USER_ROOT），不跟着走。
+# 用户可在「设置 → 产物存储位置」改到别的盘，改完后 PROJECTS_DIR 仍是
+# 默认值，实际生效目录由 projects_root() 决定。
+DEFAULT_PROJECTS_DIR = getattr(paths, "OUTPUT_ROOT", None) or paths.USER_ROOT / "data" / "projects"
+PROJECTS_DIR = DEFAULT_PROJECTS_DIR
 PROJECTS_ROOT_KEY = "projects_root"
 
 CANONICAL_PIPELINE = ["opening", "tts", "scenes", "timeline", "render", "mux", "qc", "publish_pack"]
@@ -98,7 +101,7 @@ def _normalize_root(value) -> Path | None:
 def projects_root() -> Path:
     """当前生效的产物根目录。
 
-    - 没设过（或设成空）→ 默认 ``data/projects``
+    - 没设过（或设成空）→ 默认产物根（打包态：用户可见的下载/C 盘；开发态：data/projects）
     - 设过 → 用设置的绝对路径
     - 测试/嵌入场景直接改过 ``PROJECTS_DIR`` → 以改后的为准，不读设置
     """
@@ -111,7 +114,7 @@ def projects_root() -> Path:
         configured = _normalize_root(store.get_setting(PROJECTS_ROOT_KEY, ""))
     except Exception:
         configured = None
-    root = configured or PROJECTS_DIR
+    root = configured or DEFAULT_PROJECTS_DIR
     _ROOT_CACHE.update(value=root, at=time.time())
     return root
 
