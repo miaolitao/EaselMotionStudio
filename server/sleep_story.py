@@ -263,47 +263,65 @@ def dedupe_body_lead(project: dict, segments: list[dict], log=None, topic: str |
 
 
 def build_opening(project: dict, template: dict, config: dict, log=None) -> dict:
-    """Create the fixed 0-8s opening and its single source of truth."""
+    """Create the fixed 0-8s opening and its single source of truth.
+
+    片头三段（口号/tag/报题）**全部用当前配音引擎合成**（温情读书男声），
+    不再混用原声素材——原素材是女声，和正文男声割裂。口号/tag 文本固定，
+    合成结果按文本 sha1 缓存：只有换音色/换文本才会重合成，日常零额外耗时。
+    """
     root = workspace.ensure_project(project)
     opening = root / "opening"
     opening.mkdir(parents=True, exist_ok=True)
     settings = workspace.get_project_settings(project["id"])
     text = topic_text(project, settings)
 
-    for source_name in ("vo_original_slogan.wav", "vo_original_tag.wav"):
-        source = ASSETS / source_name
-        target = opening / source_name
-        if source.is_file() and (not target.exists() or target.stat().st_size != source.stat().st_size):
-            shutil.copyfile(source, target)
-        if not target.is_file():
-            _emit(log, f"缺少片头原声素材 {source_name}", 10)
-
-    topic = opening / "voB_topic.wav"
     import hashlib
 
-    topic_sha1 = hashlib.sha1(text.encode("utf-8")).hexdigest()
     previous = _read_json(opening / "opening_tracks.json", {}) or {}
-    if (
-        not topic.exists()
-        or topic.stat().st_size < 20000
-        or previous.get("topic_text_sha1") != topic_sha1
-    ):
-        _emit(log, f"合成片头报题：{text}", 20)
-        result = audio.synthesize_to(text, config, topic, log, settings)
-        _emit(log, f"报题合成完成 · {result['provider']} · {result['duration']:.1f}s", 80)
+    previous_sha = str(previous.get("voice_sha1") or "")
+    voice_now = str((config or {}).get("providers", {}).get("tts", {}).get("active") or "")
+
+    # 固定文案：与 QC 时间窗一致（verify_opening 的三段窗口文本）
+    slogan_text = "就它了开睡。千奇风云人物之，晚风讲史。"
+    tag_text = "千奇风云人物之，晚风讲史。"
+    topic_sha1 = hashlib.sha1(text.encode("utf-8")).hexdigest()
+    slogan_sha1 = hashlib.sha1(slogan_text.encode("utf-8")).hexdigest()
+    tag_sha1 = hashlib.sha1(tag_text.encode("utf-8")).hexdigest()
+
+    def _synthesize(name: str, content: str, content_sha1: str, target: Path, delay_pct: int) -> None:
+        cached_sha = str(previous.get(f"{name}_sha1") or "")
+        if (
+            target.exists()
+            and target.stat().st_size > 20000
+            and cached_sha == content_sha1
+            and previous_sha == voice_now
+        ):
+            return  # 同文本 + 同引擎：命中缓存
+        _emit(log, f"合成片头{name}：{content}", delay_pct)
+        result = audio.synthesize_to(content, config, target, log, settings)
+        _emit(log, f"{name}合成完成 · {result['provider']} · {result['duration']:.1f}s", delay_pct + 10)
+
+    _synthesize("口号", slogan_text, slogan_sha1, opening / "voB_slogan.wav", 5)
+    _synthesize("栏目tag", tag_text, tag_sha1, opening / "voB_tag.wav", 15)
+    _synthesize("报题", text, topic_sha1, opening / "voB_topic.wav", 25)
 
     tracks = [
-        {"file": "vo_original_slogan.wav", "delay_ms": SLOGAN_DELAY_MS, "gain": SLOGAN_GAIN, "role": "slogan"},
-        {"file": "vo_original_tag.wav", "delay_ms": TAG_DELAY_MS, "gain": TAG_GAIN, "role": "tag"},
+        {"file": "voB_slogan.wav", "delay_ms": SLOGAN_DELAY_MS, "gain": SLOGAN_GAIN, "role": "slogan"},
+        {"file": "voB_tag.wav", "delay_ms": TAG_DELAY_MS, "gain": TAG_GAIN, "role": "tag"},
         {"file": "voB_topic.wav", "delay_ms": TOPIC_DELAY_MS, "gain": TOPIC_GAIN, "role": "topic"},
     ]
     payload = {
-        "spec": "睡前栏目固定片头 0-8s：原声口号 + 原声栏目 tag + 本期报题；正文从 8.36s 起",
-        "slogan": "vo_original_slogan.wav",
-        "tag": "vo_original_tag.wav",
+        "spec": "睡前栏目固定片头 0-8s：口号 + 栏目 tag + 本期报题，全部由当前配音引擎合成；正文从 8.36s 起",
+        "slogan": "voB_slogan.wav",
+        "tag": "voB_tag.wav",
         "topic": "voB_topic.wav",
         "topic_text": text,
         "topic_text_sha1": topic_sha1,
+        "slogan_text": slogan_text,
+        "slogan_sha1": slogan_sha1,
+        "tag_text": tag_text,
+        "tag_sha1": tag_sha1,
+        "voice_sha1": voice_now,
         "body_at_s": BODY_AT_S,
         "tracks": tracks,
     }
