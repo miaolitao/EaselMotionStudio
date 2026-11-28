@@ -197,6 +197,12 @@ def apply_runtime_environment(config: dict) -> None:
     load_env_file()
     runtime = (config or {}).get("runtime", {})
     ffmpeg_path = str(runtime.get("ffmpeg_path") or "ffmpeg")
+    # 打包态裸名 ffmpeg 解析不到（GUI 启动的 App 的 PATH 不含 bundle 目录）：
+    # 先试随包二进制（Contents/Frameworks/ffmpeg），找不到再按裸名走 PATH。
+    if not os.path.isabs(ffmpeg_path) and getattr(sys, "frozen", False):
+        bundled = Path(sys.executable).resolve().parent.parent / "Frameworks" / ffmpeg_path
+        if bundled.is_file():
+            ffmpeg_path = str(bundled)
     os.environ["EASEL_FFMPEG"] = ffmpeg_path
     os.environ["EASEL_FFPROBE"] = _resolved_ffprobe(ffmpeg_path, runtime.get("ffprobe_path"))
     # 视频编码器：libx264（默认）/ h264_videotoolbox（Mac 硬编）/ auto。
