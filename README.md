@@ -381,8 +381,10 @@ scripts/build_desktop.sh        # macOS：产出 dist/EaselMotionStudio.app + .d
   或本机 `pyinstaller desktop.spec` 出包。
 - 体积（实测 macOS arm64）：`.app` 142MB（ffmpeg 98MB 是大头），**ULMO dmg 51MB**；
   `_grade` 已改纯 PIL 实现，numpy 不再进包。
-- 打包后用户数据在平台用户目录（macOS: `~/Library/Application Support/EaselMotionStudio`），
-  与仓库/开发数据完全隔离，升级不丢。
+- 打包后用户数据在用户可见、升级不会碰的目录（macOS: `~/Downloads/EaselMotionStudio`，
+  Windows: `C:\EaselMotionStudio`），与仓库/开发数据完全隔离；覆盖安装历史数据不丢。
+  老版本的数据目录（`~/Library/Application Support` / `%APPDATA%`）首次启动自动整体迁移；
+  便携/多实例可用环境变量 `EASEL_USER_ROOT` 指到任意目录。
 - 不进安装包（保持首用安装）：playwright/Chromium（扫码登录用 `scripts/setup_publish.sh`）、
   faster-whisper 及模型。
 - CI：`workflow_dispatch` 或推 `v*` tag 时自动出 macOS dmg + Windows zip 工件；
