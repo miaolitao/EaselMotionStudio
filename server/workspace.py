@@ -115,6 +115,11 @@ def projects_root() -> Path:
     except Exception:
         configured = None
     root = configured or DEFAULT_PROJECTS_DIR
+    if configured is None:
+        try:
+            root.mkdir(parents=True, exist_ok=True)  # 默认产物根要真实存在，设置页才能显示「可写」
+        except OSError:
+            pass  # 建不出来（权限/占用）不拦启动，写入时还会再试
     _ROOT_CACHE.update(value=root, at=time.time())
     return root
 
