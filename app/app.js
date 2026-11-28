@@ -3466,6 +3466,8 @@ function renderAccounts() {
   </div>`;
 }
 
+let accountIdentityBackfillTimer = null;
+
 async function loadAccounts(refresh = false) {
   if (state.accountsLoading) return;
   state.accountsLoading = true;
@@ -3480,11 +3482,33 @@ async function loadAccounts(refresh = false) {
       state.publishPicked = defaultPublishPicked(data.accounts);
     }
     if (state.route === "accounts" || state.route === "publish") render();
+    scheduleIdentityBackfill(data.accounts || []);
   } catch (error) {
     if (state.route === "accounts") showToast(`读取账号状态失败：${error.message || error}`);
   } finally {
     state.accountsLoading = false;
   }
+}
+
+function scheduleIdentityBackfill(accounts) {
+  // 已登录但还没有头像/昵称的平台：后端收到 /api/accounts 时会自己补抓
+  // （起后台 whoami，参考旧项目 verifyStale 的开页自愈）。
+  // 前端隔 3 秒静默重拉一次，抓到就上卡片，用户不用点「校验账号」。
+  const missing = accounts.filter(item => item.loggedIn && !accountIdentity(item.platform)?.name).map(item => item.platform);
+  if (accountIdentityBackfillTimer) {
+    clearTimeout(accountIdentityBackfillTimer);
+    accountIdentityBackfillTimer = null;
+  }
+  if (!missing.length) return;
+  accountIdentityBackfillTimer = setTimeout(async () => {
+    accountIdentityBackfillTimer = null;
+    if (state.route !== "accounts" && state.route !== "publish") return;
+    // 只在有身份落地的平台重拉，不无限轮询：4 秒后仍缺就停，等下次进页面再补
+    await loadAccounts().catch(() => {});
+    const still = (state.accounts?.accounts || []).filter(item =>
+      item.loggedIn && !accountIdentity(item.platform)?.name).map(item => item.platform);
+    if (still.length && still.length < missing.length) scheduleIdentityBackfill(state.accounts.accounts);
+  }, 3000);
 }
 
 async function refreshAccounts(button) {
@@ -4028,6 +4052,28 @@ function storageSettingsSection() {
     </section>`;
 }
 
+/* 设置页按类别拆成 tab；一次只渲染一个 tab，页面不再一长到底。 */
+const SETTINGS_TABS = [
+  { key: "runtime", label: "运行时与存储", sub: "ffmpeg / 编码器 / 产物路径 / 体检结果" },
+  { key: "tts", label: "旁白 TTS", sub: "四种发声方式；「默认引擎」决定不指定项目时用哪个" },
+  { key: "image", label: "生图", sub: "本地 ComfyUI 或 API，生成向导里还能按项目单独切换" },
+  { key: "text", label: "文案模型", sub: "项目工作台里 AI 起草口播稿用它" },
+  { key: "asr", label: "字幕转写 ASR", sub: "只在对不上脚本时才需要真转写" }
+];
+
+function settingsTab() {
+  const current = state.settingsTab || "runtime";
+  return SETTINGS_TABS.some(tab => tab.key === current) ? current : "runtime";
+}
+
+function setSettingsTab(key) {
+  if (settingsTab() === key) return;
+  state.settingsTab = key;
+  render();
+  const view = document.getElementById("view");
+  if (view) view.scrollTop = 0;
+}
+
 function renderSettings() {
   const catalog = state.providerCatalog || {};
   const stamp = catalog.generated_at
@@ -4039,6 +4085,13 @@ function renderSettings() {
   const checkingLine = state.providersChecking
     ? `<span class="badge running">后台体检中…（文案模型那一步要真发一次对话，稍等会自动刷新）</span>`
     : "";
+  const tab = settingsTab();
+  const tabMeta = SETTINGS_TABS.find(item => item.key === tab);
+  const tabBody = tab === "runtime"
+    ? `${storageSettingsSection()}
+       ${providerGroup(PROVIDER_GROUPS.find(group => group.capability === "runtime"))}
+       ${settingsHealthBoard()}`
+    : providerGroup(PROVIDER_GROUPS.find(group => group.capability === tab));
   return `<div class="section-head">
       <h2>运行时与模型</h2>
       <span class="sub">候选都来自本机实测 · 每个引擎单独测试、单独保存 · 生成时还能按项目切换</span>
@@ -4049,9 +4102,19 @@ function renderSettings() {
       ${checkingLine}
       <span class="muted">${catalogLine} · 测试只验证连通：地址、密钥、模型名能不能对上，不会真的出声出图</span>
     </div>
-    ${storageSettingsSection()}
-    ${PROVIDER_GROUPS.map(providerGroup).join("")}
-    <div class="panel" style="margin-top:18px">
+    <div class="settings-tabs">
+      ${SETTINGS_TABS.map(item => `<button type="button" class="settings-tab ${item.key === tab ? "active" : ""}" onclick="setSettingsTab('${item.key}')">${escapeHtml(item.label)}</button>`).join("")}
+    </div>
+    <p class="settings-tab-sub">${escapeHtml(tabMeta.sub)}</p>
+    ${tabBody}
+    ${tab === "runtime" ? `<div class="output-links" style="margin-top:14px">
+      <button class="primary" onclick="saveProviders()">保存全部配置</button>
+      <span class="muted">日常改一个引擎用面板里的「保存此引擎」；这一颗是兜底，会把所有面板的值一起提交</span>
+    </div>` : ""}`;
+}
+
+function settingsHealthBoard() {
+  return `<div class="panel" style="margin-top:18px">
       <div class="panel-head"><h3>全部体检结果</h3><span class="sub">正在使用的引擎 + 运行时</span></div>
       <div class="board">
         ${(state.providerHealth || []).map(item => `
@@ -4061,10 +4124,6 @@ function renderSettings() {
             <span class="badge ${item.ok ? "done" : "failed"}">${item.ok ? "可用" : "异常"}</span>
           </div>`).join("") || `<div class="muted">尚未体检</div>`}
       </div>
-    </div>
-    <div class="output-links" style="margin-top:14px">
-      <button class="primary" onclick="saveProviders()">保存全部配置</button>
-      <span class="muted">日常改一个引擎用面板里的「保存此引擎」；这一颗是兜底，会把所有面板的值一起提交</span>
     </div>`;
 }
 
