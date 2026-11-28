@@ -599,6 +599,33 @@ select { height: 34px; }
 /* settings：一个引擎一个面板，各自测试、各自保存 */
 .settings-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 18px; }
 .settings-toolbar .muted { font-size: 11px; }
+/* 设置页 tab：按类别分栏，一次只显示一类配置 */
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.settings-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.settings-tab:hover { color: var(--text); background: var(--panel-2); }
+.settings-tab.active { color: var(--text); background: var(--blue-soft); box-shadow: inset 0 0 0 1px rgba(108, 157, 255, 0.35); }
+.settings-tab-sub { margin: 10px 2px 14px; font-size: 11px; color: var(--dim); }
 .settings-group { margin-bottom: 22px; }
 .group-head {
   display: flex;

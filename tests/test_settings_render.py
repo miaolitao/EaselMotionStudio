@@ -150,22 +150,34 @@ function providerMessage(item) { return item.message || ""; }
 """
 
 CHECKS = """
-const html = renderSettings();
+const tabs = ["runtime", "tts", "image", "text", "asr"];
+const htmlByTab = {};
+for (const tab of tabs) {
+  state.settingsTab = tab;
+  htmlByTab[tab] = renderSettings();
+}
+const html = tabs.map(tab => htmlByTab[tab]).join("\\n");
 function loadStorageSettings() {}
 const count = pattern => (html.match(pattern) || []).length;
 const checks = {
-  "运行时面板": html.includes('id="panel-runtime-runtime"'),
-  "系统语音面板": html.includes('id="panel-tts-system_tts"'),
-  "CosyVoice 面板": html.includes('id="panel-tts-local_cosyvoice3"'),
-  "Edge TTS 面板": html.includes('id="panel-tts-edge_tts"'),
-  "OpenAI TTS 面板": html.includes('id="panel-tts-cloud_tts"'),
-  "分镜卡面板": html.includes('id="panel-image-procedural_cards"'),
-  "ComfyUI 生图面板": html.includes('id="panel-image-local_qwen_image"'),
-  "agnes 面板": html.includes('id="panel-image-agnes_image"'),
-  "GPT Image 面板": html.includes('id="panel-image-cloud_image"'),
-  "文案模型面板": html.includes('id="panel-text-chat_llm"'),
-  "脚本对齐面板": html.includes('id="panel-asr-script_aligned"'),
-  "whisper 面板": html.includes('id="panel-asr-local_whisper"'),
+  "tab 条渲染出来": (htmlByTab.runtime.match(/class="settings-tab /g) || []).length === 5,
+  "默认 tab 高亮 runtime": htmlByTab.runtime.includes('class="settings-tab active"'),
+  "运行时面板在 runtime tab": htmlByTab.runtime.includes('id="panel-runtime-runtime"'),
+  "产物路径在 runtime tab": htmlByTab.runtime.includes('id="projects-root-input"') && htmlByTab.runtime.includes('id="projects-root-migrate"'),
+  "体检结果在 runtime tab": htmlByTab.runtime.includes("全部体检结果") && htmlByTab.runtime.includes("agnes 在线"),
+  "保存全部配置在 runtime tab": htmlByTab.runtime.includes("saveProviders()"),
+  "系统语音面板在 tts tab": htmlByTab.tts.includes('id="panel-tts-system_tts"'),
+  "CosyVoice 面板在 tts tab": htmlByTab.tts.includes('id="panel-tts-local_cosyvoice3"'),
+  "Edge TTS 面板在 tts tab": htmlByTab.tts.includes('id="panel-tts-edge_tts"'),
+  "OpenAI TTS 面板在 tts tab": htmlByTab.tts.includes('id="panel-tts-cloud_tts"'),
+  "tts 默认引擎可切换": htmlByTab.tts.includes('id="active-tts"') && htmlByTab.tts.includes("activateProvider('tts'"),
+  "分镜卡面板在 image tab": htmlByTab.image.includes('id="panel-image-procedural_cards"'),
+  "ComfyUI 生图面板在 image tab": htmlByTab.image.includes('id="panel-image-local_qwen_image"'),
+  "agnes 面板在 image tab": htmlByTab.image.includes('id="panel-image-agnes_image"'),
+  "GPT Image 面板在 image tab": htmlByTab.image.includes('id="panel-image-cloud_image"'),
+  "文案模型面板在 text tab": htmlByTab.text.includes('id="panel-text-chat_llm"'),
+  "脚本对齐面板在 asr tab": htmlByTab.asr.includes('id="panel-asr-script_aligned"'),
+  "whisper 面板在 asr tab": htmlByTab.asr.includes('id="panel-asr-local_whisper"'),
   "每个引擎都有独立测试": count(/onclick="testPanel\\(/g) === 12,
   "有字段的引擎都能单独保存": count(/onclick="savePanel\\(/g) === 11,
   "系统音色来自本机清单": html.includes("Tingting · zh_CN") && html.includes("Sinji · zh_HK"),
@@ -179,11 +191,10 @@ const checks = {
   "文案模型来自 /models": html.includes("gpt-4o-mini"),
   "接口格式可选": html.includes('id="f-text-chat_llm-api_format"') && html.includes("Anthropic Messages（/v1/messages）"),
   "whisper 预置模型可选": html.includes("large-v3-turbo"),
-  "默认引擎可切换": html.includes('id="active-tts"') && html.includes("activateProvider('tts'"),
   "当前值不在候选里也保留": html.includes("用引擎默认工作流"),
   "密钥都是密码框": count(/type="password"/g) === 4,
   "候选来源标注出来": html.includes("候选来源"),
-  "产物存储位置可改": html.includes('id="projects-root-input"') && html.includes('id="projects-root-migrate"'),
+  "非法 tab 回退 runtime": (state.settingsTab = "bogus", renderSettings().includes('id="panel-runtime-runtime"')),
   "没有残留模板占位": !html.includes("${")
 };
 const failed = Object.entries(checks).filter(([, pass]) => !pass).map(([name]) => name);
@@ -213,7 +224,7 @@ class SettingsRenderTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, f"设置页渲染失败：{result.stdout}{result.stderr}")
         payload = json.loads(result.stdout.strip().splitlines()[-1])
         self.assertEqual(payload["failed"], [], f"未通过的检查：{payload['failed']}")
-        self.assertEqual(payload["total"], 31)
+        self.assertEqual(payload["total"], 36)
 
 
 if __name__ == "__main__":
